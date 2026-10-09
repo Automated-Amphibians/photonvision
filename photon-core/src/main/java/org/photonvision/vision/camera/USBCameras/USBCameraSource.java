@@ -142,8 +142,13 @@ public class USBCameraSource extends VisionSource {
                 settables = new ArduOV2311CameraSettables(config, camera);
             }
         } else if (quirks.hasQuirk(CameraQuirk.ArduOV9281Controls)) {
-            logger.debug("Using Arducam OV9281 Settables");
-            settables = new InnoOV9281CameraSettables(config, camera);
+            if (Platform.isWindows()) {
+                logger.debug("Using Arducam OV9281 Windows-Specific Settables");
+                settables = new ArduOV9281WindowsCameraSettables(config, camera);
+            } else {
+                logger.debug("Using Arducam OV9281 Settables");
+                settables = new InnoOV9281CameraSettables(config, camera);
+            }
         } else if (quirks.hasQuirk(CameraQuirk.ArduOV9782Controls)) {
             logger.debug("Using Arducam OV9782 Settables");
             settables = new ArduOV9782CameraSettables(config, camera);
