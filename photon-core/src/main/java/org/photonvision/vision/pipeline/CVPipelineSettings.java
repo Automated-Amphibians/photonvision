@@ -47,6 +47,9 @@ public class CVPipelineSettings implements Cloneable {
     // Currently only used by the zero-copy Pi Camera driver
     public int cameraRedGain = 11;
     public int cameraBlueGain = 20;
+    // Percent of the camera's range; -1 means the camera doesn't support it
+    public int cameraContrast = -1;
+    public int cameraGamma = -1;
     public int cameraVideoModeIndex = 0;
     public FrameDivisor streamingFrameDivisor = FrameDivisor.NONE;
     public boolean ledMode = false;
@@ -71,6 +74,8 @@ public class CVPipelineSettings implements Cloneable {
                 && Double.compare(that.cameraGain, cameraGain) == 0
                 && Double.compare(that.cameraRedGain, cameraRedGain) == 0
                 && Double.compare(that.cameraBlueGain, cameraBlueGain) == 0
+                && cameraContrast == that.cameraContrast
+                && cameraGamma == that.cameraGamma
                 && Double.compare(that.cameraWhiteBalanceTemp, cameraWhiteBalanceTemp) == 0
                 && cameraVideoModeIndex == that.cameraVideoModeIndex
                 && ledMode == that.ledMode
@@ -96,6 +101,8 @@ public class CVPipelineSettings implements Cloneable {
                 cameraGain,
                 cameraRedGain,
                 cameraBlueGain,
+                cameraContrast,
+                cameraGamma,
                 cameraWhiteBalanceTemp,
                 cameraVideoModeIndex,
                 streamingFrameDivisor,
@@ -136,6 +143,10 @@ public class CVPipelineSettings implements Cloneable {
                 + cameraRedGain
                 + ", cameraBlueGain="
                 + cameraBlueGain
+                + ", cameraContrast="
+                + cameraContrast
+                + ", cameraGamma="
+                + cameraGamma
                 + ", cameraVideoModeIndex="
                 + cameraVideoModeIndex
                 + ", streamingFrameDivisor="

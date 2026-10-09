@@ -124,6 +124,28 @@ const interactiveCols = computed(() =>
       "
     />
     <pv-slider
+      v-if="useCameraSettingsStore().currentPipelineSettings.cameraContrast >= 0"
+      v-model="useCameraSettingsStore().currentPipelineSettings.cameraContrast"
+      label="Contrast"
+      tooltip="Controls the camera's contrast, as a percentage of its supported range"
+      :min="0"
+      :max="100"
+      :slider-cols="interactiveCols"
+      @update:modelValue="
+        (args) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraContrast: args }, false)
+      "
+    />
+    <pv-slider
+      v-if="useCameraSettingsStore().currentPipelineSettings.cameraGamma >= 0"
+      v-model="useCameraSettingsStore().currentPipelineSettings.cameraGamma"
+      label="Gamma"
+      tooltip="Controls the camera's gamma, as a percentage of its supported range. Lower values darken midtones."
+      :min="0"
+      :max="100"
+      :slider-cols="interactiveCols"
+      @update:modelValue="(args) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraGamma: args }, false)"
+    />
+    <pv-slider
       v-if="useCameraSettingsStore().currentPipelineSettings.cameraRedGain !== -1"
       v-model="useCameraSettingsStore().currentPipelineSettings.cameraRedGain"
       label="Red AWB Gain"

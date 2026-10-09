@@ -79,6 +79,21 @@ public abstract class VisionSourceSettables {
 
     public void setBlueGain(int blue) {}
 
+    // Contrast and gamma are percentages (0-100) of the camera's range. Cameras that support them
+    // return their starting percentage from getDefault*; -1 means unsupported, which hides the
+    // slider in the UI.
+    public int getDefaultContrast() {
+        return -1;
+    }
+
+    public void setContrast(int contrast) {}
+
+    public int getDefaultGamma() {
+        return -1;
+    }
+
+    public void setGamma(int gamma) {}
+
     public abstract VideoMode getCurrentVideoMode();
 
     public void setVideoModeInternal(int index) {

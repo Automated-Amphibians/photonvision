@@ -96,6 +96,8 @@ export interface PipelineSettings {
   cameraGain: number;
   cameraBlueGain: number;
   cameraRedGain: number;
+  cameraContrast: number;
+  cameraGamma: number;
   cornerDetectionSideCount: number;
   contourRatio: WebsocketNumberPair | [number, number];
   contourTargetOffsetPointEdge: ContourTargetOffsetPointEdge;
@@ -171,6 +173,8 @@ export const DefaultPipelineSettings: Omit<
   hsvValue: { first: 50, second: 255 },
   cameraBlueGain: 20,
   cameraRedGain: 11,
+  cameraContrast: -1,
+  cameraGamma: -1,
   cornerDetectionSideCount: 4,
   contourRatio: { first: 0, second: 20 },
   contourTargetOffsetPointEdge: ContourTargetOffsetPointEdge.Center,

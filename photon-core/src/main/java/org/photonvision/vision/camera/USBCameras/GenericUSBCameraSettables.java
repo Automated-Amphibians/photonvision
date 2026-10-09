@@ -43,6 +43,12 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
     protected VideoProperty exposureAbsProp = null;
     protected VideoProperty autoExposureProp = null;
     protected VideoProperty wbTempProp = null;
+    protected VideoProperty contrastProp = null;
+    protected VideoProperty gammaProp = null;
+
+    // Raw value a subclass's setAllCamDefaults() picked, used instead of the driver default
+    protected int contrastDefaultRaw = Integer.MIN_VALUE;
+    protected int gammaDefaultRaw = Integer.MIN_VALUE;
 
     protected double minExposure = 1;
     protected double maxExposure = 80000;
@@ -77,6 +83,14 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
             this.minWhiteBalanceTemp = wbTempProp.getMin();
             this.maxWhiteBalanceTemp = wbTempProp.getMax();
         }
+    }
+
+    protected void setUpImageProperties() {
+        // Prefer raw properties so the percentage mapping below uses the driver's real range.
+        // Names differ by OS: V4L is lowercase, Windows DirectShow is capitalized.
+        contrastProp =
+                findOptionalProperty("raw_contrast", "raw_Contrast", "contrast", "Contrast").orElse(null);
+        gammaProp = findOptionalProperty("raw_gamma", "raw_Gamma", "gamma", "Gamma").orElse(null);
     }
 
     protected void setUpExposureProperties() {
@@ -270,6 +284,45 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
     }
 
     @Override
+    public int getDefaultContrast() {
+        return defaultPercent(contrastProp, contrastDefaultRaw);
+    }
+
+    @Override
+    public void setContrast(int contrast) {
+        setPercent(contrastProp, contrast);
+    }
+
+    @Override
+    public int getDefaultGamma() {
+        return defaultPercent(gammaProp, gammaDefaultRaw);
+    }
+
+    @Override
+    public void setGamma(int gamma) {
+        setPercent(gammaProp, gamma);
+    }
+
+    private int defaultPercent(VideoProperty prop, int defaultRaw) {
+        if (prop == null || prop.getMax() <= prop.getMin()) return -1;
+        int raw = defaultRaw != Integer.MIN_VALUE ? defaultRaw : prop.getDefault();
+        double pct = 100.0 * (raw - prop.getMin()) / (prop.getMax() - prop.getMin());
+        return (int) Math.round(Math.clamp(pct, 0, 100));
+    }
+
+    private void setPercent(VideoProperty prop, int percent) {
+        if (prop == null || percent < 0) return;
+        double pct = Math.clamp(percent, 0, 100);
+        int raw = (int) Math.round(prop.getMin() + pct * (prop.getMax() - prop.getMin()) / 100.0);
+        try {
+            logger.debug("Setting property " + prop.getName() + " to " + raw + " (" + percent + "%)");
+            prop.set(raw);
+        } catch (VideoException e) {
+            logger.error("Failed to set " + prop.getName() + "!", e);
+        }
+    }
+
+    @Override
     public VideoMode getCurrentVideoMode() {
         // This returns the current video mode even if the camera is disconnected
         return camera.getVideoMode();
@@ -359,10 +412,25 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
         } else {
             try {
                 prop.set(value);
+                // Remember camera-specific tuning so new pipelines start from it
+                if (contrastProp != null && property.equals(contrastProp.getName())) {
+                    contrastDefaultRaw = value;
+                } else if (gammaProp != null && property.equals(gammaProp.getName())) {
+                    gammaDefaultRaw = value;
+                }
             } catch (VideoException e) {
                 logger.error("Failed to set " + property + " for " + camera.getName() + " !", e);
             }
         }
+    }
+
+    /** Like findProperty, but without warning when none exist. */
+    protected Optional<VideoProperty> findOptionalProperty(String... options) {
+        for (var option : options) {
+            var prop = camera.getProperty(option);
+            if (prop.getKind() != VideoProperty.Kind.NONE) return Optional.of(prop);
+        }
+        return Optional.empty();
     }
 
     /**
@@ -413,6 +481,7 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
         // Now that our device is actually connected, we can enumerate properties/video modes
         setUpExposureProperties();
         setUpWhiteBalanceProperties();
+        setUpImageProperties();
         cacheVideoModes();
 
         setAllCamDefaults();

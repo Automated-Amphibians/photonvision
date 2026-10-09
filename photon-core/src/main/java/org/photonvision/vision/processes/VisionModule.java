@@ -609,6 +609,23 @@ public class VisionModule implements AutoCloseable {
                         pipelineSettings.cameraGain = -1;
                     }
 
+                    // Contrast/gamma support depends on the device, which is connected by now
+                    int defaultContrast = settables.getDefaultContrast();
+                    if (defaultContrast >= 0) {
+                        if (pipelineSettings.cameraContrast < 0)
+                            pipelineSettings.cameraContrast = defaultContrast;
+                        settables.setContrast(pipelineSettings.cameraContrast);
+                    } else {
+                        pipelineSettings.cameraContrast = -1;
+                    }
+                    int defaultGamma = settables.getDefaultGamma();
+                    if (defaultGamma >= 0) {
+                        if (pipelineSettings.cameraGamma < 0) pipelineSettings.cameraGamma = defaultGamma;
+                        settables.setGamma(pipelineSettings.cameraGamma);
+                    } else {
+                        pipelineSettings.cameraGamma = -1;
+                    }
+
                     if (cameraQuirks.hasQuirk(CameraQuirk.AwbRedBlueGain)) {
                         // If the AWB gains are disabled for some reason, re-enable it
                         if (pipelineSettings.cameraRedGain == -1)
