@@ -187,6 +187,13 @@ test {
 
 apply from: "${rootDir}/shared/javacpp/publish.gradle"
 
+// publish.gradle creates our native zips (and adds them to wpilibNatives) inside a model rule,
+// which Gradle only runs on demand. Realize it eagerly so projects resolving our wpilibNatives
+// (e.g. photon-core) always see the photontargeting natives.
+gradle.projectsEvaluated {
+    project.modelRegistry.realize("tasks", TaskContainer)
+}
+
 // Add photon serde headers to our published sources
 cppHeadersZip {
     from('src/generated/main/native/include') {
