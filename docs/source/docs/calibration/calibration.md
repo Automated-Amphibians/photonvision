@@ -59,7 +59,7 @@ Auto calibration can be enabled at any time by setting "Snapshot Capture" to "Au
 :::{note}
 Setting "Snapshot Capture" to "Guided" also takes snapshots automatically, but only keeps views that are sharp, not moving much, and different from every snapshot so far in position, distance, rotation or tilt. After the first few snapshots, a cyan outline in the camera view shows where to hold the board next, and the text below it says how, such as "lower middle, close, top edge tilted away from the camera". PhotonVision works out which pose would improve the calibration most. Fill the outline with the board; its thick sides are the ones closest to the camera. Snapshots taken on the way there count too, and if you can't reach a pose, it suggests another one after a while.
 
-The "Coverage" overlay divides the image into regions and counts how many distinct views have detected corners in each: **M** is missing, **W** is weak (one or two views) and **S** is sampled (three or more). The calibration is considered ready once there are at least 30 distinct views, at least 18 of the 24 regions are sampled, the views include multiple distances and tilts, and the estimated accuracy is good (see [Trust](#trust)). None of this can detect incorrect board dimensions.
+The "Coverage" overlay divides the image into regions and counts how many distinct views have detected corners in each: **M** is missing, **W** is weak (one or two views) and **S** is sampled (three or more). The calibration is considered ready once there are at least 30 distinct views, at least 18 of the 24 regions are sampled, the views include multiple distances and tilts, and the estimated accuracy is good (see [Trust](#calibration-trust)). None of this can detect incorrect board dimensions.
 
 Use "Review Snapshots" to look through the collected images and remove bad ones, and "View Pending Calibration" to check the result before finishing. Both switch capture to manual; set it back to "Guided" to collect more views.
 :::
@@ -102,6 +102,8 @@ More info on what these parameters mean can be found in [OpenCV's docs](https://
 - Distortion: OpenCV camera model distortion coefficients
 - FOV: calculated using estimated focal length and image size. Useful for gut-checking calibration results
 - Mean Err: Mean reprojection error, or distance between expected and observed chessboard cameras for the full calibration dataset
+
+(calibration-trust)=
 
 ### Trust
 
