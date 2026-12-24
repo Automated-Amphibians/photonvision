@@ -1,0 +1,168 @@
+name: Team Build
+
+# A small build for team forks: the jars we install, and optionally an Orange Pi 5 Pro image.
+# To build the image too, put [image] in the message of the last commit pushed, or use "Run workflow"
+# (GitHub only shows that button once this file is on the default branch).
+
+on:
+  push:
+    branches: ["guided-calibration-*", "team-*"]
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Also build an Orange Pi 5 Pro image"
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_VERSION: v2027.2.3
+
+jobs:
+  docs:
+    name: "Offline docs"
+    if: github.repository_owner != 'PhotonVision'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: 3.14
+      - name: Install graphviz
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install graphviz
+      - name: Install dependencies
+        working-directory: docs
+        run: |
+          python -m pip install --upgrade pip
+          pip install sphinx sphinx_rtd_theme sphinx-tabs sphinxext-opengraph doc8
+          pip install -r requirements.txt
+      - name: Build the docs
+        working-directory: docs
+        run: make html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-docs
+          path: docs/build/html
+
+  jar:
+    name: "Jar - ${{ matrix.arch }}"
+    needs: [docs]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            arch: linuxarm64
+            container: wpilib/aarch64-cross-debian:trixie
+          - os: windows-latest
+            arch: winx86-64
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      # Needed to make sure the version works properly in a container
+      - run: git config --global --add safe.directory /__w/photonvision/photonvision
+        if: runner.os == 'Linux'
+      # Forks usually have no tags. Without them the jar is called "dev-unknown", which PhotonVision's
+      # offline update page refuses to install.
+      - name: Fetch version tags
+        run: |
+          git fetch --no-tags https://github.com/PhotonVision/photonvision.git 'refs/tags/v2027*:refs/tags/v2027*'
+          git describe --tags
+      - uses: actions/setup-java@v5
+        with:
+          java-version: 25
+          distribution: temurin
+        if: runner.os != 'Linux'
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 11
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: photon-client/pnpm-lock.yaml
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-docs
+          path: photon-server/src/main/resources/web/docs
+      - run: ./gradlew photon-targeting:jar photon-server:shadowJar -PArchOverride=${{ matrix.arch }} -Ponly${{ matrix.arch }}
+      - name: Check the jar's name
+        run: |
+          ls -l photon-server/build/libs
+          ls photon-server/build/libs | grep -E '^photonvision-(dev-)?v[A-Za-z0-9_.-]+-${{ matrix.arch }}\.jar$'
+      - uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: photon-server/build/libs/photonvision-*.jar
+
+  smoketest:
+    name: "Start the jar - ${{ matrix.arch }}"
+    needs: [jar]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            arch: linuxarm64
+          - os: windows-latest
+            arch: winx86-64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          java-version: 25
+          distribution: temurin
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: photonvision-*-${{ matrix.arch }}.jar
+          merge-multiple: true
+      - run: java -jar "$(find . -name 'photonvision-*.jar' | head -n 1)" --smoketest
+
+  image:
+    name: "Orange Pi 5 Pro image"
+    needs: [jar]
+    if: github.event_name == 'workflow_dispatch' && inputs.image || github.event_name == 'push' && contains(github.event.head_commit.message, '[image]')
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: photonvision-*-linuxarm64.jar
+          merge-multiple: true
+      - uses: photonvision/photon-image-runner@v2.0.0
+        name: Generate image
+        id: generate_image
+        with:
+          image_url: "https://github.com/PhotonVision/photon-image-modifier/releases/download/${{ env.IMAGE_VERSION }}/photonvision_opi5pro.img.xz"
+          minimum_free_mb: 1024
+          root_location: "partition=1"
+          shrink_image: "no"
+          commands: ./scripts/armrunner.sh
+      - name: Compress image
+        run: |
+          set -ex
+          new_jar=$(realpath $(find . -name photonvision\*-linuxarm64.jar))
+          new_image_name=$(basename "${new_jar/.jar/_orangepi5pro.img}")
+          sudo mv ${{ steps.generate_image.outputs.image }} $new_image_name
+          sudo xz -T 0 -v $new_image_name
+      - uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: photonvision*.xz
