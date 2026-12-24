@@ -5,6 +5,7 @@ import { useStateStore } from "@/stores/StateStore";
 import { angleModulus, toDeg } from "@/lib/MathUtils";
 import type { Transform3d } from "@/types/PhotonTrackingTypes";
 import { computed } from "vue";
+import { useStorage } from "@vueuse/core";
 import { Euler } from "three/src/math/Euler.js";
 import { Quaternion as ThreeQuaternion } from "three/src/math/Quaternion.js";
 // TODO fix pipeline typing in order to fix this, the store settings call should be able to infer that only valid pipeline type settings are exposed based on pre-checks for the entire config section
@@ -19,6 +20,18 @@ const rotationAngles = (transform: Transform3d | undefined) => {
     ? new Euler().setFromQuaternion(new ThreeQuaternion(quaternion.X, quaternion.Y, quaternion.Z, quaternion.W), "ZYX")
     : new Euler();
 };
+
+const lengthUnit = useStorage<"m" | "in">("targetLengthUnit", "m");
+const toggleLengthUnit = () => (lengthUnit.value = lengthUnit.value === "m" ? "in" : "m");
+// An inch is much smaller than a meter, so it needs one decimal less
+const formatLength = (meters: number | undefined, decimals = 3): string =>
+  meters === undefined || !Number.isFinite(meters)
+    ? "—"
+    : lengthUnit.value === "in"
+      ? `${(meters / 0.0254).toFixed(decimals - 1)}\u00a0in`
+      : `${meters.toFixed(decimals)}\u00a0m`;
+const targetDistance = (pose: Transform3d | undefined): number | undefined =>
+  pose && Math.hypot(pose.translation.x, pose.translation.y, pose.translation.z);
 
 const targetRowHeight = 32;
 const maxReservedTargetRows = 5;
@@ -50,6 +63,12 @@ const calculateStdDev = (values: number[]): number => {
   const mean = hypot > 1e-6 ? Math.atan2(sinmean / hypot, cosmean / hypot) : 0;
 
   return Math.sqrt(values.map((x) => Math.pow(angleModulus(x - mean), 2)).reduce((a, b) => a + b) / values.length);
+};
+// Lengths don't wrap around like angles do
+const calculateLinearStdDev = (values: number[]): number => {
+  if (values.length < 2) return 0;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
 };
 const resetCurrentBuffer = () => {
   // Need to clear the array in place
@@ -86,8 +105,36 @@ const resetCurrentBuffer = () => {
                   <th class="text-pv-on-surface">Area %</th>
                 </template>
                 <template v-else>
-                  <th class="text-pv-on-surface">X meters</th>
-                  <th class="text-pv-on-surface">Y meters</th>
+                  <th class="text-pv-on-surface">
+                    <button
+                      class="unit-header"
+                      type="button"
+                      title="Switch between meters and inches"
+                      @click="toggleLengthUnit"
+                    >
+                      X {{ lengthUnit }}
+                    </button>
+                  </th>
+                  <th class="text-pv-on-surface">
+                    <button
+                      class="unit-header"
+                      type="button"
+                      title="Switch between meters and inches"
+                      @click="toggleLengthUnit"
+                    >
+                      Y {{ lengthUnit }}
+                    </button>
+                  </th>
+                  <th class="text-pv-on-surface">
+                    <button
+                      class="unit-header"
+                      type="button"
+                      title="Switch between meters and inches"
+                      @click="toggleLengthUnit"
+                    >
+                      Distance {{ lengthUnit }}
+                    </button>
+                  </th>
                   <th class="text-pv-on-surface">Z Angle &theta;&deg;</th>
                 </template>
                 <template
@@ -133,10 +180,13 @@ const resetCurrentBuffer = () => {
                 </template>
                 <template v-else>
                   <td class="text-center">
-                    <div class="cell-inner">{{ target.pose?.translation.x.toFixed(3) }}&nbsp;m</div>
+                    <div class="cell-inner">{{ formatLength(target.pose?.translation.x) }}</div>
                   </td>
                   <td class="text-center">
-                    <div class="cell-inner">{{ target.pose?.translation.y.toFixed(3) }}&nbsp;m</div>
+                    <div class="cell-inner">{{ formatLength(target.pose?.translation.y) }}</div>
+                  </td>
+                  <td class="text-center">
+                    <div class="cell-inner">{{ formatLength(targetDistance(target.pose)) }}</div>
                   </td>
                   <td class="text-center">
                     <div class="cell-inner">{{ toDeg(rotationAngles(target.pose).z).toFixed(2) }}&deg;</div>
@@ -190,6 +240,7 @@ const resetCurrentBuffer = () => {
                   <td class="text-center"><div class="cell-inner"></div></td>
                   <td class="text-center"><div class="cell-inner"></div></td>
                   <td class="text-center"><div class="cell-inner"></div></td>
+                  <td class="text-center"><div class="cell-inner"></div></td>
                 </template>
                 <template
                   v-if="
@@ -222,9 +273,36 @@ const resetCurrentBuffer = () => {
           <template #default>
             <thead>
               <tr class="text-pv-on-surface">
-                <th class="text-pv-on-surface">X meters</th>
-                <th class="text-pv-on-surface">Y meters</th>
-                <th class="text-pv-on-surface">Z meters</th>
+                <th class="text-pv-on-surface">
+                  <button
+                    class="unit-header"
+                    type="button"
+                    title="Switch between meters and inches"
+                    @click="toggleLengthUnit"
+                  >
+                    X {{ lengthUnit }}
+                  </button>
+                </th>
+                <th class="text-pv-on-surface">
+                  <button
+                    class="unit-header"
+                    type="button"
+                    title="Switch between meters and inches"
+                    @click="toggleLengthUnit"
+                  >
+                    Y {{ lengthUnit }}
+                  </button>
+                </th>
+                <th class="text-pv-on-surface">
+                  <button
+                    class="unit-header"
+                    type="button"
+                    title="Switch between meters and inches"
+                    @click="toggleLengthUnit"
+                  >
+                    Z {{ lengthUnit }}
+                  </button>
+                </th>
                 <th class="text-pv-on-surface">X Angle &theta;&deg;</th>
                 <th class="text-pv-on-surface">Y Angle &theta;&deg;</th>
                 <th class="text-pv-on-surface">Z Angle &theta;&deg;</th>
@@ -236,22 +314,22 @@ const resetCurrentBuffer = () => {
                 <td class="text-pv-on-surface text-center">
                   <div class="cell-inner">
                     {{
-                      useStateStore().currentPipelineResults?.multitagResult?.bestTransform.translation.x.toFixed(3)
-                    }}&nbsp;m
+                      formatLength(useStateStore().currentPipelineResults?.multitagResult?.bestTransform.translation.x)
+                    }}
                   </div>
                 </td>
                 <td class="text-pv-on-surface text-center">
                   <div class="cell-inner">
                     {{
-                      useStateStore().currentPipelineResults?.multitagResult?.bestTransform.translation.y.toFixed(3)
-                    }}&nbsp;m
+                      formatLength(useStateStore().currentPipelineResults?.multitagResult?.bestTransform.translation.y)
+                    }}
                   </div>
                 </td>
                 <td class="text-pv-on-surface text-center">
                   <div class="cell-inner">
                     {{
-                      useStateStore().currentPipelineResults?.multitagResult?.bestTransform.translation.z.toFixed(3)
-                    }}&nbsp;m
+                      formatLength(useStateStore().currentPipelineResults?.multitagResult?.bestTransform.translation.z)
+                    }}
                   </div>
                 </td>
                 <td class="text-pv-on-surface text-center">
@@ -301,9 +379,36 @@ const resetCurrentBuffer = () => {
           <template #default>
             <thead>
               <tr>
-                <th class="text-pv-on-surface">X meters</th>
-                <th class="text-pv-on-surface">Y meters</th>
-                <th class="text-pv-on-surface">Z meters</th>
+                <th class="text-pv-on-surface">
+                  <button
+                    class="unit-header"
+                    type="button"
+                    title="Switch between meters and inches"
+                    @click="toggleLengthUnit"
+                  >
+                    X {{ lengthUnit }}
+                  </button>
+                </th>
+                <th class="text-pv-on-surface">
+                  <button
+                    class="unit-header"
+                    type="button"
+                    title="Switch between meters and inches"
+                    @click="toggleLengthUnit"
+                  >
+                    Y {{ lengthUnit }}
+                  </button>
+                </th>
+                <th class="text-pv-on-surface">
+                  <button
+                    class="unit-header"
+                    type="button"
+                    title="Switch between meters and inches"
+                    @click="toggleLengthUnit"
+                  >
+                    Z {{ lengthUnit }}
+                  </button>
+                </th>
                 <th class="text-pv-on-surface">X Angle &theta;&deg;</th>
                 <th class="text-pv-on-surface">Y Angle &theta;&deg;</th>
                 <th class="text-pv-on-surface">Z Angle &theta;&deg;</th>
@@ -314,28 +419,37 @@ const resetCurrentBuffer = () => {
                 <td class="text-pv-on-surface text-center">
                   <div class="cell-inner">
                     {{
-                      calculateStdDev(
-                        useStateStore().currentMultitagBuffer?.map((v) => v.bestTransform.translation.x) || []
-                      ).toFixed(5)
-                    }}&nbsp;m
+                      formatLength(
+                        calculateLinearStdDev(
+                          useStateStore().currentMultitagBuffer?.map((v) => v.bestTransform.translation.x) || []
+                        ),
+                        5
+                      )
+                    }}
                   </div>
                 </td>
                 <td class="text-pv-on-surface text-center">
                   <div class="cell-inner">
                     {{
-                      calculateStdDev(
-                        useStateStore().currentMultitagBuffer?.map((v) => v.bestTransform.translation.y) || []
-                      ).toFixed(5)
-                    }}&nbsp;m
+                      formatLength(
+                        calculateLinearStdDev(
+                          useStateStore().currentMultitagBuffer?.map((v) => v.bestTransform.translation.y) || []
+                        ),
+                        5
+                      )
+                    }}
                   </div>
                 </td>
                 <td class="text-pv-on-surface text-center">
                   <div class="cell-inner">
                     {{
-                      calculateStdDev(
-                        useStateStore().currentMultitagBuffer?.map((v) => v.bestTransform.translation.z) || []
-                      ).toFixed(5)
-                    }}&nbsp;m
+                      formatLength(
+                        calculateLinearStdDev(
+                          useStateStore().currentMultitagBuffer?.map((v) => v.bestTransform.translation.z) || []
+                        ),
+                        5
+                      )
+                    }}
                   </div>
                 </td>
                 <td class="text-pv-on-surface text-center">
@@ -378,6 +492,12 @@ const resetCurrentBuffer = () => {
 </template>
 
 <style scoped>
+.unit-header {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
 th {
   padding-left: 8px !important;
   padding-right: 8px !important;
