@@ -189,6 +189,13 @@ export interface BoardObservation {
   snapshotData: JsonImageMat;
 }
 
+// How much a calibration would likely change if it was repeated, as the error in a tag's position in
+// percent of its distance
+export interface CalibrationRepeatability {
+  typicalPercent: number;
+  edgePercent: number;
+}
+
 export interface CameraCalibrationResult {
   resolution: Resolution;
   cameraIntrinsics: JsonMatOfDouble;
@@ -198,6 +205,7 @@ export interface CameraCalibrationResult {
   calobjectSize: { width: number; height: number };
   calobjectSpacing: number;
   lensModel: string;
+  repeatability?: CalibrationRepeatability | null;
 
   // We have to omit observations for bandwidth, so backend will send us this from UICameraCalibrationCoefficients
   numSnapshots: number;

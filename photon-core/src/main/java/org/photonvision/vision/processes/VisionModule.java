@@ -31,6 +31,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import org.opencv.core.Mat;
 import org.opencv.core.Size;
 import org.photonvision.common.configuration.CameraConfiguration;
 import org.photonvision.common.configuration.ConfigProvider;
@@ -108,6 +109,8 @@ public class VisionModule implements AutoCloseable {
     // The most recently computed calibration, kept for inspection from the UI
     private volatile CameraCalibrationCoefficients pendingCalibration = null;
     private volatile Path pendingImageDir = null;
+    // Which set of snapshots the pending calibration was computed from
+    private int pendingDatasetRevision;
 
     public VisionModule(
             PipelineManager pipelineManager,
@@ -403,6 +406,16 @@ public class VisionModule implements AutoCloseable {
 
         var settings = pipelineManager.calibration3dPipeline.getSettings();
         settings.autoCalibrate = data.autoCalibrate;
+        settings.guidedCapture = data.guidedCapture;
+        if (data.autoCalibrate && data.guidedCapture) {
+            settings.showObservationCoverage = true;
+            settings.drawAllSnapshots = false;
+            settings.showExclusionZone = false;
+        } else if (settings.showObservationCoverage) {
+            // Don't carry a guided session's overlay into other capture modes
+            settings.showObservationCoverage = false;
+            settings.drawAllSnapshots = true;
+        }
 
         var videoMode = visionSource.getSettables().getAllVideoModes().get(data.videoModeIndex);
         var resolution = new Size(videoMode.width, videoMode.height);
@@ -450,6 +463,15 @@ public class VisionModule implements AutoCloseable {
         pipelineManager.calibration3dPipeline.takeSnapshot();
     }
 
+    public boolean removeCalibrationSnapshot(int index) {
+        return pipelineManager.calibration3dPipeline.removeSnapshot(index);
+    }
+
+    /** The caller must release the returned image. Null if there is no such snapshot. */
+    public Mat annotateCalibrationSnapshot(int index) {
+        return pipelineManager.calibration3dPipeline.annotateSnapshot(index);
+    }
+
     /**
      * Computes a calibration from the currently collected snapshots without committing it.
      *
@@ -471,6 +493,7 @@ public class VisionModule implements AutoCloseable {
                     "Could not create a temporary directory for preliminary calibration images", e);
         }
 
+        int revision = pipelineManager.calibration3dPipeline.getDatasetRevision();
         var ret = pipelineManager.calibration3dPipeline.tryCalibration(imageSavePath);
         if (ret != null) {
             // Only replace the previous pending result once the new solve has succeeded
@@ -478,6 +501,7 @@ public class VisionModule implements AutoCloseable {
             pendingImageDir = imageSavePath;
             if (pendingCalibration != null) pendingCalibration.release();
             pendingCalibration = ret;
+            pendingDatasetRevision = revision;
         } else {
             FileUtils.deleteDirectory(imageSavePath);
         }
@@ -485,27 +509,30 @@ public class VisionModule implements AutoCloseable {
     }
 
     /**
-     * Calls {@link #computeCalibration()} and commits the calibration.
+     * Commits the pending calibration if it still matches the collected snapshots, so what gets
+     * saved is what the user reviewed. Otherwise calls {@link #computeCalibration()} first. If that
+     * fails the session stays open so more snapshots can be collected.
      *
      * @return The committed calibration, or null if the computation failed
      */
     public CameraCalibrationCoefficients commitCalibration() {
-        var ret = computeCalibration();
+        boolean pendingIsCurrent =
+                pendingCalibration != null
+                        && pendingDatasetRevision
+                                == pipelineManager.calibration3dPipeline.getDatasetRevision();
+        var ret = pendingIsCurrent ? pendingCalibration : computeCalibration();
+        if (ret == null) {
+            logger.error("Calibration failed; keeping the collected snapshots");
+            return null;
+        }
 
         pendingCalibration = null;
         var imageDir = pendingImageDir;
         pendingImageDir = null;
 
-        if (ret != null) {
-            logger.debug("Saving calibration...");
-            movePendingSnapshotImages(ret, imageDir);
-            visionSource.getSettables().addCalibration(ret);
-        } else {
-            logger.error("Calibration failed...");
-            // We only want to release the pending calibration when compute fails
-            // since the endingCalibration and the ret object are the same
-            if (pendingCalibration != null) pendingCalibration.release();
-        }
+        logger.debug("Saving calibration...");
+        movePendingSnapshotImages(ret, imageDir);
+        visionSource.getSettables().addCalibration(ret);
         if (imageDir != null) {
             FileUtils.deleteDirectory(imageDir);
         }
@@ -620,7 +647,8 @@ public class VisionModule implements AutoCloseable {
                     }
                     int defaultGamma = settables.getDefaultGamma();
                     if (defaultGamma >= 0) {
-                        if (pipelineSettings.cameraGamma < 0) pipelineSettings.cameraGamma = defaultGamma;
+                        if (pipelineSettings.cameraGamma < 0)
+                            pipelineSettings.cameraGamma = defaultGamma;
                         settables.setGamma(pipelineSettings.cameraGamma);
                     } else {
                         pipelineSettings.cameraGamma = -1;

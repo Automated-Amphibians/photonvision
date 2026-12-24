@@ -18,7 +18,10 @@
 package org.photonvision.vision.pipeline;
 
 import org.opencv.core.Mat;
+import org.opencv.imgproc.Imgproc;
 import org.photonvision.common.util.math.MathUtils;
+import org.photonvision.vision.focus.FocusTracker;
+import org.photonvision.vision.focus.MarkerEdgeMeter;
 import org.photonvision.vision.frame.Frame;
 import org.photonvision.vision.frame.FrameThresholdType;
 import org.photonvision.vision.opencv.CVMat;
@@ -31,6 +34,14 @@ public class FocusPipeline extends CVPipeline<FocusPipelineResult, FocusPipeline
     private final FocusPipe focusPipe = new FocusPipe();
     private final CalculateFPSPipe calculateFPSPipe = new CalculateFPSPipe();
     private final ResizeImagePipe resizeImagePipe = new ResizeImagePipe();
+
+    private final MarkerEdgeMeter edgeMeter = new MarkerEdgeMeter();
+    private final FocusTracker tracker = new FocusTracker();
+    private int lastResetCount = 0;
+    private long lastFrameNanos = 0;
+
+    // Without a frame for this long, focus mode was left and entered again
+    private static final long SESSION_GAP_NANOS = 2_000_000_000L;
 
     private static final FrameThresholdType PROCESSING_TYPE = FrameThresholdType.NONE;
 
@@ -57,8 +68,14 @@ public class FocusPipeline extends CVPipeline<FocusPipelineResult, FocusPipeline
         var inputMat = frame.colorImage.getMat();
         Mat displayMat;
         double variance = 0.0;
+        FocusTracker.Status assistant = null;
 
         if (!inputMat.empty()) {
+            // Edge widths are in sensor pixels, so measure before the image is scaled for streaming
+            long start = System.nanoTime();
+            assistant = updateAssistant(inputMat, settings, start);
+            totalNanos += System.nanoTime() - start;
+
             totalNanos += resizeImagePipe.run(inputMat).nanosElapsed;
 
             var focusResult = focusPipe.run(inputMat);
@@ -88,7 +105,29 @@ public class FocusPipeline extends CVPipeline<FocusPipelineResult, FocusPipeline
                         processedCVMat,
                         frame.type,
                         frame.frameStaticProperties),
-                variance);
+                variance,
+                assistant);
+    }
+
+    private FocusTracker.Status updateAssistant(
+            Mat image, FocusPipelineSettings settings, long now) {
+        if (now - lastFrameNanos > SESSION_GAP_NANOS) tracker.reset();
+        lastFrameNanos = now;
+        if (settings.focusResetCount != lastResetCount) {
+            lastResetCount = settings.focusResetCount;
+            tracker.reset();
+        }
+
+        double diagonal = Math.hypot(image.cols(), image.rows());
+        if (image.channels() == 1) return tracker.update(edgeMeter.measure(image), diagonal, now);
+
+        var gray = new Mat();
+        try {
+            Imgproc.cvtColor(image, gray, Imgproc.COLOR_BGR2GRAY);
+            return tracker.update(edgeMeter.measure(gray), diagonal, now);
+        } finally {
+            gray.release();
+        }
     }
 
     @Override

@@ -22,6 +22,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import org.apache.commons.io.FileUtils;
 import org.opencv.calib3d.Calib3d;
 import org.opencv.core.*;
@@ -35,6 +37,7 @@ import org.photonvision.mrcal.MrCalJNI;
 import org.photonvision.mrcal.MrCalJNI.MrCalObservation;
 import org.photonvision.mrcal.MrCalJNI.MrCalResult;
 import org.photonvision.vision.calibration.BoardObservation;
+import org.photonvision.vision.calibration.CalibrationRepeatability;
 import org.photonvision.vision.calibration.CameraCalibrationCoefficients;
 import org.photonvision.vision.calibration.CameraCalibrationCoefficients.OptimizationInputs;
 import org.photonvision.vision.calibration.CameraLensModel;
@@ -138,6 +141,82 @@ public class Calibrate3dPipe
         }
 
         return ret;
+    }
+
+    /** Calibrates without saving any images, e.g. for an intermediate result. */
+    public CameraCalibrationCoefficients calibrateQuietly(CalibrationInput in) {
+        var observations = withoutImages(in);
+        if (observations.isEmpty()) return null;
+        try {
+            var ret =
+                    LoadJNI.hasLoaded(JNITypes.MRCAL) && params.useMrCal
+                            ? calibrateMrcal(observations, in.imageProps, null)
+                            : calibrateOpenCV(observations, in.imageProps, null);
+            if (ret != null && (ret.getIntrinsicsArr()[0] <= 0 || ret.getIntrinsicsArr()[4] <= 0)) {
+                ret.release();
+                return null;
+            }
+            return ret;
+        } catch (Exception e) {
+            logger.error("Intermediate calibration failed", e);
+            return null;
+        }
+    }
+
+    // So that nothing gets saved. The points are shared, not copied.
+    private static List<FindBoardCornersPipe.FindBoardCornersPipeResult> withoutImages(
+            CalibrationInput in) {
+        return in.observations.stream()
+                .map(
+                        it ->
+                                new FindBoardCornersPipe.FindBoardCornersPipeResult(
+                                        it.size, it.objectPoints, it.imagePoints, it.level, it.ids))
+                .toList();
+    }
+
+    /**
+     * Estimates how much the given result would change with a different set of snapshots. Solves
+     * several times, so this takes a few times as long as the calibration itself.
+     *
+     * @param result the calibration from all of the input, or null to compute it
+     * @param canceled checked before each solve
+     * @return null if that isn't possible, or it was canceled
+     */
+    public CalibrationRepeatability estimateRepeatability(
+            CalibrationInput in, CameraCalibrationCoefficients result, BooleanSupplier canceled) {
+        var observations = withoutImages(in);
+        if (observations.isEmpty()) return null;
+        boolean mrcal = LoadJNI.hasLoaded(JNITypes.MRCAL) && params.useMrCal;
+        Function<
+                        List<FindBoardCornersPipe.FindBoardCornersPipeResult>,
+                        CameraCalibrationCoefficients>
+                solver =
+                        subset ->
+                                canceled.getAsBoolean()
+                                        ? null
+                                        : mrcal
+                                                ? calibrateMrcal(subset, in.imageProps, null)
+                                                : calibrateOpenCV(subset, in.imageProps, null);
+        var start = System.nanoTime();
+        CameraCalibrationCoefficients full = null;
+        try {
+            full = result != null ? result : solver.apply(observations);
+            if (full == null) return null;
+            var ret = CalibrationRepeatability.estimate(observations, full, solver);
+            logger.info(
+                    "Estimated repeatability of "
+                            + observations.size()
+                            + " snapshots in "
+                            + (System.nanoTime() - start) / 1e6
+                            + "ms: "
+                            + ret);
+            return ret;
+        } catch (Exception e) {
+            logger.error("Could not estimate the calibration's repeatability", e);
+            return null;
+        } finally {
+            if (full != null && full != result) full.release();
+        }
     }
 
     protected CameraCalibrationCoefficients calibrateOpenCV(
@@ -360,10 +439,12 @@ public class Calibrate3dPipe
             double[] calobject_warp,
             Path imageSavePath) {
         // Clear the calibration image folder of any old images before we save the new ones.
-        try {
-            FileUtils.cleanDirectory(imageSavePath.toFile());
-        } catch (Exception e) {
-            logger.error("Failed to clean calibration image directory", e);
+        if (imageSavePath != null) {
+            try {
+                FileUtils.cleanDirectory(imageSavePath.toFile());
+            } catch (Exception e) {
+                logger.error("Failed to clean calibration image directory", e);
+            }
         }
 
         // For each observation, calc reprojection error
@@ -457,7 +538,7 @@ public class Calibrate3dPipe
             var inputImage = observationData.get(snapshotId).inputImage;
             Path image_path = null;
             String snapshotName = "img" + snapshotId + ".png";
-            if (inputImage != null) {
+            if (inputImage != null && imageSavePath != null) {
                 image_path = Paths.get(imageSavePath.toString(), snapshotName);
                 Imgcodecs.imwrite(image_path.toString(), inputImage);
             }

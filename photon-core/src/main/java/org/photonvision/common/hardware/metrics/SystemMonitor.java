@@ -302,7 +302,12 @@ public class SystemMonitor {
         if (myProc == null) {
             sb.append("Current Process: unavailable\n");
         } else {
-            sb.append("Current Process: " + myProc.getName() + ", PID: " + myProc.getProcessID() + "\n");
+            sb.append(
+                    "Current Process: "
+                            + myProc.getName()
+                            + ", PID: "
+                            + myProc.getProcessID()
+                            + "\n");
             // sb.append("  Command Line: " + myProc.getCommandLine());
             sb.append("  Kernel Time: " + myProc.getKernelTime() + "\n");
             sb.append("  User Time: " + myProc.getUserTime() + "\n");

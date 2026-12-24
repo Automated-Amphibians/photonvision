@@ -53,7 +53,15 @@ Ensure that there is no scaling applied during printing (it should be at 100%) a
 We'll next select a resolution to calibrate and populate our pattern spacing, marker size, and board size. The provided chessboard and ChArUco board are an 8x8 grid of 1 inch square. The provided ChArUco board uses the 4x4 dictionary with a marker size of 0.75 inches (this board does not need the old OpenCV pattern selector selected). Printers are not perfect, and you need to measure your calibration target and enter the correct marker size (size of the ArUco marker) and pattern spacing (aka size of the black square) using calipers or similar. Finally, once our entered data is correct, we'll click "start calibration."
 
 :::{note}
-Auto calibration can be enabled at any time by using the "Auto Calibration" toggle switch. In auto calibration mode, snapshots are taken automatically. Once the detected board has moved at least a minimum distance from its position at the last snapshot, and has then been held still for a few frames (to avoid motion blur), a snapshot is captured without any button presses. Simply move the board to a new angle, hold it steady, and repeat. You can also press the "Take Snapshot" button at any time during auto calibration to manually capture a snapshot of the current board position.
+Auto calibration can be enabled at any time by setting "Snapshot Capture" to "Auto". In auto calibration mode, snapshots are taken automatically. Once the detected board has moved at least a minimum distance from its position at the last snapshot, and has then been held still for a few frames (to avoid motion blur), a snapshot is captured without any button presses. Simply move the board to a new angle, hold it steady, and repeat. You can also press the "Take Snapshot" button at any time during auto calibration to manually capture a snapshot of the current board position.
+:::
+
+:::{note}
+Setting "Snapshot Capture" to "Guided" also takes snapshots automatically, but only keeps views that are sharp, not moving much, and different from every snapshot so far in position, distance, rotation or tilt. After the first few snapshots, a cyan outline in the camera view shows where to hold the board next, and the text below it says how, such as "lower middle, close, top edge tilted away from the camera". PhotonVision works out which pose would improve the calibration most. Fill the outline with the board; its thick sides are the ones closest to the camera. Snapshots taken on the way there count too, and if you can't reach a pose, it suggests another one after a while.
+
+The "Coverage" overlay divides the image into regions and counts how many distinct views have detected corners in each: **M** is missing, **W** is weak (one or two views) and **S** is sampled (three or more). The calibration is considered ready once there are at least 30 distinct views, at least 18 of the 24 regions are sampled, the views include multiple distances and tilts, and the estimated accuracy is good (see [Trust](#trust)). None of this can detect incorrect board dimensions.
+
+Use "Review Snapshots" to look through the collected images and remove bad ones, and "View Pending Calibration" to check the result before finishing. Both switch capture to manual; set it back to "Guided" to collect more views.
 :::
 
 :::{warning} Old OpenCV Pattern selector. This should be used in the case that the calibration image is generated from a version of OpenCV before version 4.6.0. This would include targets created by calib.io. If this selector is not set correctly the calibration will be completely invalid. For more info view [this GitHub issue](https://github.com/opencv/opencv_contrib/issues/3291).
@@ -88,11 +96,24 @@ Details about a particular calibration can be viewed by clicking on that resolut
 More info on what these parameters mean can be found in [OpenCV's docs](https://docs.opencv.org/4.8.0/d4/d94/tutorial_camera_calibration.html)
 :::
 
+- Trust: How much the result would likely change if you calibrated again. See below
 - Fx/Fy: Estimated camera focal length, in pixels
 - Fx/Cy: Estimated camera optical center, in pixels. This should be at about the center of the image
 - Distortion: OpenCV camera model distortion coefficients
 - FOV: calculated using estimated focal length and image size. Useful for gut-checking calibration results
 - Mean Err: Mean reprojection error, or distance between expected and observed chessboard cameras for the full calibration dataset
+
+### Trust
+
+After calibrating, PhotonVision splits the snapshots into two halves several times, calibrates each half separately, and compares where the two results would place the same AprilTags. If they disagree, the snapshots don't pin down the camera's lens well enough. This is a much better guide to accuracy than the mean error, which only says how well the result fits the snapshots it was made from: a few similar snapshots can have a very low mean error and still give a bad calibration.
+
+"Near the edges" is where the disagreement is largest. If only that number is high, collect more snapshots with the board in the edges and corners of the image.
+
+While you collect snapshots, "Accuracy so far" repeats this estimate in the background every 10 snapshots, starting at 20, and shows how it develops. Single estimates vary a lot, so it shows the median of the last three; look at the trend. If it has leveled off, more snapshots of the same kind won't help; try other distances, tilts or parts of the image. In "Guided" mode, this has to be good before the calibration is considered ready.
+
+Each resolution has a single saved calibration. Finishing a calibration shows the saved and the new one, and asks which to keep. If their numbers are within a factor of 1.5, the difference is too small to say which one is better. Always use the new one if you changed the focus or lens since.
+
+Trust is shown for calibrations with at least 20 snapshots. It can't detect mistakes that affect every snapshot equally, such as wrong board dimensions, a curled board, or refocusing the camera after calibrating.
 
 The "observations" tab shows snapshots, along with a per-snapshot mean reprojection error. A snapshot with a larger reprojection error might indicate a bad snapshot, due to effects such as motion blur or misidentified chessboard corners. Corners marked green were used in the final solve, while red corners were marked as outliers. ChArUco boards may have some corners entirely undetected -- these are not marked.
 

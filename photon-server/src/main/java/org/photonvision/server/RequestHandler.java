@@ -584,6 +584,52 @@ public class RequestHandler {
         }
     }
 
+    @Json
+    record RemoveSnapshotRequest(String cameraUniqueName, int snapshotIndex) {}
+
+    /** Removes a snapshot from the calibration session in progress. */
+    public static void onRemoveSnapshotRequest(Context ctx) {
+        try {
+            var request = ctx.bodyAsClass(RemoveSnapshotRequest.class);
+            var module = VisionSourceManager.getInstance().vmm.getModule(request.cameraUniqueName);
+            if (module == null) {
+                ctx.status(404).result("No such camera");
+            } else if (!module.removeCalibrationSnapshot(request.snapshotIndex)) {
+                ctx.status(409).result("The snapshot does not exist or is in use");
+            } else {
+                ctx.status(200);
+            }
+        } catch (JsonException e) {
+            ctx.status(400).result("The provided snapshot data was malformed.");
+            logger.error("The provided snapshot data was malformed.", e);
+        }
+    }
+
+    /** Serves a snapshot from the calibration session in progress, before any solve. */
+    public static void onCollectedSnapshotRequest(Context ctx) {
+        int index;
+        try {
+            index = Integer.parseInt(ctx.queryParam("snapshotIndex"));
+        } catch (NumberFormatException e) {
+            ctx.status(400);
+            return;
+        }
+        var module =
+                VisionSourceManager.getInstance().vmm.getModule(ctx.queryParam("cameraUniqueName"));
+        var mat = module == null ? null : module.annotateCalibrationSnapshot(index);
+        if (mat == null) {
+            ctx.status(404);
+            return;
+        }
+
+        var jpegBytes = new MatOfByte();
+        Imgcodecs.imencode(
+                ".jpg", mat, jpegBytes, new MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, 60));
+        ctx.contentType("image/jpeg").result(jpegBytes.toArray());
+        mat.release();
+        jpegBytes.release();
+    }
+
     public static void onCalibrationComputeRequest(Context ctx) {
         try {
             CommonCameraUniqueName request = ctx.bodyAsClass(CommonCameraUniqueName.class);
@@ -1291,7 +1337,7 @@ public class RequestHandler {
         Integer observationIdx = Integer.parseInt(ctx.queryParam("snapshotIdx"));
 
         var calList = getActiveCalibration(cameraUniqueName, width, height);
-        if (calList == null || calList.observations.size() < observationIdx) {
+        if (calList == null || calList.observations.size() <= observationIdx) {
             ctx.status(404);
             return;
         }

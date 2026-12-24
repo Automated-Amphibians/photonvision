@@ -132,7 +132,7 @@ const interactiveCols = computed(() =>
       :max="100"
       :slider-cols="interactiveCols"
       @update:modelValue="
-        (args) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraContrast: args }, false)
+        (args: number) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraContrast: args }, false)
       "
     />
     <pv-slider
@@ -143,7 +143,9 @@ const interactiveCols = computed(() =>
       :min="0"
       :max="100"
       :slider-cols="interactiveCols"
-      @update:modelValue="(args) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraGamma: args }, false)"
+      @update:modelValue="
+        (args: number) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraGamma: args }, false)
+      "
     />
     <pv-slider
       v-if="useCameraSettingsStore().currentPipelineSettings.cameraRedGain !== -1"

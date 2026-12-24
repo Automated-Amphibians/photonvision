@@ -18,6 +18,7 @@ import IconImport from "~icons/mdi/import";
 import IconExport from "~icons/mdi/export";
 import IconEye from "~icons/mdi/eye";
 import IconAlertCircleOutline from "~icons/mdi/alert-circle-outline";
+import CalibrationTrust from "@/components/cameras/CalibrationTrust.vue";
 import PhotonUncertaintyVisualizer from "@/components/app/photon-uncertainty-visualizer.vue";
 
 const props = defineProps<{
@@ -255,6 +256,11 @@ const tabItems: TabItem[] = [
         <pv-tabs v-model="tab" :items="tabItems" class="mt-2" />
         <div class="pt-3">
           <div v-if="tab === 0">
+            <calibration-trust
+              v-if="currentCalibrationCoeffs"
+              :repeatability="currentCalibrationCoeffs.repeatability"
+              class="mb-3"
+            />
             <pv-table style="width: 100%">
               <template #default>
                 <tbody>

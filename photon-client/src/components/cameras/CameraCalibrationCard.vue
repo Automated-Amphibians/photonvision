@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch, watchEffect } from "vue";
+import CalibrationTrust from "@/components/cameras/CalibrationTrust.vue";
+import { compareTrust, formatTrust } from "@/lib/CalibrationTrust";
+import type { CalibrationRepeatability, CameraCalibrationResult } from "@/types/SettingTypes";
+import { computed, ref, watch, watchEffect, toRefs } from "vue";
+import { useStorage } from "@vueuse/core";
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
 import {
   CalibrationBoardTypes,
@@ -28,6 +32,7 @@ import IconCheck from "~icons/mdi/check";
 import IconClose from "~icons/mdi/close";
 import IconDownload from "~icons/mdi/download";
 import IconAlertCircleOutline from "~icons/mdi/alert-circle-outline";
+import IconImageMultiple from "~icons/mdi/image-multiple";
 import IconCamera from "~icons/mdi/camera";
 import IconFlagOutline from "~icons/mdi/flag-outline";
 import IconFlagCheckered from "~icons/mdi/flag-checkered";
@@ -36,6 +41,7 @@ import IconCancel from "~icons/mdi/cancel";
 import IconHelpCircleOutline from "~icons/mdi/help-circle-outline";
 import IconEyeOutline from "~icons/mdi/eye-outline";
 import IconInformationOutline from "~icons/mdi/information-outline";
+import axios from "axios";
 import { length, type Length } from "@adam-rocska/units-and-measurement/length";
 
 const PromptRegular = import("@/assets/fonts/PromptRegular");
@@ -155,17 +161,46 @@ watchEffect(() => {
     uniqueVideoResolutionIndex.value = currentIndex;
   }
 });
-const dimensionUnit = ref<"in" | "mm">("mm");
-const squareSize = ref(25);
-const markerSize = ref(18);
-const patternWidth = ref(8);
-const patternHeight = ref(8);
-const boardType = ref<CalibrationBoardTypes>(CalibrationBoardTypes.ChArUco);
-const useOldPattern = ref(false);
-const tagFamily = ref<CalibrationTagFamilies>(CalibrationTagFamilies.Dict_4X4_1000);
+
+type CaptureMode = "manual" | "auto" | "guided";
+
+// Remembered by the browser, since a wrong board description silently ruins a calibration
+const defaultBoard = {
+  dimensionUnit: "mm" as "in" | "mm",
+  squareSize: 25,
+  markerSize: 18,
+  patternWidth: 8,
+  patternHeight: 8,
+  boardType: CalibrationBoardTypes.ChArUco,
+  useOldPattern: false,
+  tagFamily: CalibrationTagFamilies.Dict_4X4_1000,
+  paperType: CalibrationPaperTypes.Letter,
+  paperOrientation: "portrait" as "portrait" | "landscape",
+  captureMode: "manual" as CaptureMode
+};
+const storedBoard = useStorage("calibrationBoard", { ...defaultBoard }, localStorage, {
+  mergeDefaults: true,
+  // Another tab changing the unit would convert the dimensions twice
+  listenToStorageChanges: false
+});
+// An input that was empty when the page was closed is stored as null
+for (const key of ["squareSize", "markerSize", "patternWidth", "patternHeight"] as const) {
+  if (!Number.isFinite(storedBoard.value[key])) storedBoard.value[key] = defaultBoard[key];
+}
+const {
+  dimensionUnit,
+  squareSize,
+  markerSize,
+  patternWidth,
+  patternHeight,
+  boardType,
+  useOldPattern,
+  tagFamily,
+  paperType,
+  paperOrientation,
+  captureMode: preferredCaptureMode
+} = toRefs(storedBoard.value);
 const requestedVideoFormatIndex = ref(0);
-const paperType = ref<CalibrationPaperTypes>(CalibrationPaperTypes.Letter);
-const paperOrientation = ref<"portrait" | "landscape">("portrait");
 
 // Rounded so the float conversion doesn't leave noise in the inputs (2mm -> 0.07874015748031496in)
 const convertDimension = (value: number, from: "in" | "mm", to: "in" | "mm") =>
@@ -308,25 +343,35 @@ const isCalibrating = computed(
   () => useCameraSettingsStore().currentCameraSettings.currentPipelineIndex === WebsocketPipelineType.Calib3d.valueOf()
 );
 
-// Local preference for the calibration mode; while calibrating this is synced with the backend
-const autoCalibrationEnabled = ref(false);
+const captureModeSettings = (mode: CaptureMode) => ({
+  autoCalibrate: mode !== "manual",
+  guidedCapture: mode === "guided"
+});
 
-const autoCalibration = computed<boolean>({
-  get: () => (isCalibrating.value ? useStateStore().calibrationData.autoCalibrate : autoCalibrationEnabled.value),
-  set: (value) => {
-    if (isCalibrating.value) {
-      // The backend reads autoCalibrate live from the calibration pipeline settings
-      useCameraSettingsStore().changeCurrentPipelineSetting({ autoCalibrate: value }, false);
-      // Optimistic update until the next calibration state broadcast
-      useStateStore().calibrationData.autoCalibrate = value;
-    } else {
-      autoCalibrationEnabled.value = value;
-    }
+// Changes the running session only, e.g. to pause it during a review, and not the preferred mode
+const setSessionCaptureMode = (mode: CaptureMode) => {
+  if (!isCalibrating.value) return;
+  // The backend reads these live from the calibration pipeline settings
+  useCameraSettingsStore().changeCurrentPipelineSetting(captureModeSettings(mode), false);
+  // Optimistic update until the next calibration state broadcast
+  Object.assign(useStateStore().calibrationData, captureModeSettings(mode));
+};
+
+const captureMode = computed<CaptureMode>({
+  get: () => {
+    if (!isCalibrating.value) return preferredCaptureMode.value;
+    const { autoCalibrate, guidedCapture } = useStateStore().calibrationData;
+    return !autoCalibrate ? "manual" : guidedCapture ? "guided" : "auto";
+  },
+  set: (mode) => {
+    preferredCaptureMode.value = mode;
+    setSessionCaptureMode(mode);
   }
 });
 
 const startCalibration = () => {
-  useStateStore().calibrationData.autoCalibrate = autoCalibrationEnabled.value;
+  const captureSettings = captureModeSettings(preferredCaptureMode.value);
+  Object.assign(useStateStore().calibrationData, captureSettings);
   useCameraSettingsStore().startPnPCalibration({
     squareSizeMeters: length[dimensionUnit.value](squareSize.value).m.value,
     markerSizeMeters: length[dimensionUnit.value](markerSize.value).m.value,
@@ -335,10 +380,23 @@ const startCalibration = () => {
     boardType: boardType.value,
     useOldPattern: useOldPattern.value,
     tagFamily: tagFamily.value,
-    autoCalibrate: autoCalibrationEnabled.value
+    ...captureSettings
   });
   // The Start PnP method already handles updating the backend so only a store update is required
   useCameraSettingsStore().currentCameraSettings.currentPipelineIndex = WebsocketPipelineType.Calib3d;
+  if (captureSettings.guidedCapture) {
+    // Mirrors the overlay the backend selects for guided sessions
+    useCameraSettingsStore().changePipelineSettingsInStore({
+      drawAllSnapshots: false,
+      showExclusionZone: false,
+      showObservationCoverage: true
+    });
+  } else if (overlayMode.value === 3) {
+    useCameraSettingsStore().changePipelineSettingsInStore({
+      drawAllSnapshots: true,
+      showObservationCoverage: false
+    });
+  }
   calibCanceled.value = false;
   requestedVideoFormatIndex.value = useStateStore().calibrationData.videoFormatIndex;
   showCalDialog.value = false;
@@ -348,11 +406,10 @@ const calibCanceled = ref(false);
 const calibCancelRequested = ref(false);
 const calibSuccess = ref<boolean | undefined>(undefined);
 const calibEndpointFail = ref(false);
-const endCalibration = () => {
+const endCalibration = (canceling: boolean) => {
   calibSuccess.value = undefined;
   calibEndpointFail.value = false;
 
-  const canceling = !hasEnoughImages.value;
   calibCanceled.value = false;
   calibCancelRequested.value = canceling;
 
@@ -391,9 +448,17 @@ const calibratedResolutionString = computed(() => {
   return format ? getResolutionString(format.resolution) : "";
 });
 
+// Result to summarize in the success message
+const calibratedResult = computed(() => {
+  const format = useCameraSettingsStore().currentCameraSettings.validVideoFormats[requestedVideoFormatIndex.value];
+  return format ? useCameraSettingsStore().getCalibrationCoeffs(format.resolution) : undefined;
+});
+
 // Compute a pending calibration from the collected snapshots and view it in the same calibration
 // details dialog used for saved calibrations
 const viewPendingCalibration = () => {
+  // A new snapshot would make the reviewed result stale, so stop collecting until the user resumes
+  if (captureMode.value === "guided") setSessionCaptureMode("manual");
   generatingPending.value = true;
   calibEndDialogOpen.value = true;
   useCameraSettingsStore()
@@ -414,39 +479,167 @@ const viewPendingCalibration = () => {
     });
 };
 
-// Calibration stream overlay: 0 = collected corners, 1 = off, 2 = exclusion zone
+// Finishing replaces the saved calibration for this resolution, so show both and let the user decide.
+// The estimates are too rough to do that automatically, and can't tell if the lens was adjusted.
+const replaceDialogOpen = ref(false);
+const savedCalibration = ref<CameraCalibrationResult | undefined>(undefined);
+const newCalibration = ref<CameraCalibrationResult | undefined>(undefined);
+const replacedTrust = ref<CalibrationRepeatability | undefined>(undefined);
+let captureModeBeforeFinish: CaptureMode = "manual";
+const comparison = computed(() =>
+  compareTrust(newCalibration.value?.repeatability, savedCalibration.value?.repeatability)
+);
+const comparisonTitle = computed(
+  () =>
+    ({
+      clearlyBetter: "The new calibration looks much better",
+      better: "The new calibration is probably better",
+      unclear: "Too close to tell which calibration is better",
+      worse: "Your saved calibration is probably better",
+      clearlyWorse: "Your saved calibration looks much better",
+      unknown: "Replace the saved calibration?"
+    })[comparison.value]
+);
+const newLooksBetter = computed(() => ["clearlyBetter", "better"].includes(comparison.value));
+const savedLooksBetter = computed(() => ["clearlyWorse", "worse"].includes(comparison.value));
+const finishCalibration = () => {
+  const format = calibratingVideoFormat.value;
+  savedCalibration.value = format && useCameraSettingsStore().getCalibrationCoeffs(format.resolution);
+  replacedTrust.value = undefined;
+  if (!savedCalibration.value) {
+    endCalibration(false);
+    return;
+  }
+
+  // What gets saved has to be what was compared
+  captureModeBeforeFinish = captureMode.value;
+  setSessionCaptureMode("manual");
+  calibCanceled.value = false;
+  calibCancelRequested.value = false;
+  calibSuccess.value = undefined;
+  calibEndpointFail.value = false;
+  generatingPending.value = true;
+  calibEndDialogOpen.value = true;
+  useCameraSettingsStore()
+    .computeCalibration()
+    .then((response) => {
+      generatingPending.value = false;
+      newCalibration.value = response.data;
+      calibEndDialogOpen.value = false;
+      replaceDialogOpen.value = true;
+    })
+    .catch((e) => {
+      generatingPending.value = false;
+      if (e.request && !e.response) calibEndpointFail.value = true;
+      calibSuccess.value = false;
+    });
+};
+const replaceCalibration = () => {
+  replaceDialogOpen.value = false;
+  replacedTrust.value = savedCalibration.value?.repeatability ?? undefined;
+  endCalibration(false);
+};
+const keepSavedCalibration = () => {
+  replaceDialogOpen.value = false;
+  endCalibration(true);
+};
+const collectMoreSnapshots = () => {
+  replaceDialogOpen.value = false;
+  setSessionCaptureMode(captureModeBeforeFinish);
+};
+
+// Snapshots collected so far, viewable without running a solve
+const showSnapshotsDialog = ref(false);
+const viewedSnapshot = ref(0);
+const removingSnapshot = ref(false);
+const snapshotRevision = ref(0);
+const snapshotUrl = computed(() => {
+  const query = new URLSearchParams({
+    cameraUniqueName: useStateStore().currentCameraUniqueName,
+    snapshotIndex: String(viewedSnapshot.value),
+    // Indices shift after a removal, so don't reuse the browser's cached image
+    revision: String(snapshotRevision.value)
+  });
+  return `${axios.defaults.baseURL}/calibration/snapshot?${query}`;
+});
+const openSnapshotsDialog = () => {
+  if (captureMode.value !== "manual") setSessionCaptureMode("manual");
+  viewedSnapshot.value = Math.max(0, useStateStore().calibrationData.imageCount - 1);
+  snapshotRevision.value = Date.now();
+  showSnapshotsDialog.value = true;
+};
+const removeViewedSnapshot = () => {
+  removingSnapshot.value = true;
+  const remaining = useStateStore().calibrationData.imageCount - 1;
+  useCameraSettingsStore()
+    .removeCalibrationSnapshot(viewedSnapshot.value)
+    .then(() => {
+      viewedSnapshot.value = Math.max(0, Math.min(viewedSnapshot.value, remaining - 1));
+      snapshotRevision.value = Date.now();
+    })
+    .catch(() => useStateStore().showSnackbarMessage({ color: "error", message: "Failed to remove snapshot" }))
+    .finally(() => {
+      removingSnapshot.value = false;
+    });
+};
+watch(isCalibrating, (calibrating) => {
+  if (!calibrating) showSnapshotsDialog.value = false;
+});
+
+// Calibration stream overlay: 0 = collected corners, 1 = off, 2 = exclusion zone, 3 = coverage
 const overlayMode = computed<number>({
   get: () => {
     const settings = useCameraSettingsStore().currentPipelineSettings as Calibration3dPipelineSettings;
     if (settings.drawAllSnapshots) return 0;
     if (settings.showExclusionZone) return 2;
+    if (settings.showObservationCoverage) return 3;
     return 1;
   },
   set: (mode) =>
     useCameraSettingsStore().changeCurrentPipelineSetting(
-      { drawAllSnapshots: mode === 0, showExclusionZone: mode === 2 },
+      { drawAllSnapshots: mode === 0, showExclusionZone: mode === 2, showObservationCoverage: mode === 3 },
       true
     )
 });
-// Exclusion zone is only needed when autoCalibration is on
+// The exclusion zone only applies to the auto capture mode
 const overlayItems = computed(() => {
   const items = [
     { value: 0, name: "Corners" },
-    { value: 1, name: "Off" }
+    { value: 1, name: "Off" },
+    { value: 3, name: "Coverage" }
   ];
-  if (autoCalibration.value) items.push({ value: 2, name: "Exclusion" });
+  if (captureMode.value === "auto") items.push({ value: 2, name: "Exclusion" });
   return items;
 });
-watch(autoCalibration, (enabled) => {
-  if (!enabled && overlayMode.value === 2) overlayMode.value = 1;
+watch([captureMode, isCalibrating], ([mode, calibrating], [, wasCalibrating]) => {
+  // The backend picks the overlay when a session starts; settings sent before it has switched to the
+  // calibration pipeline would be lost
+  if (!calibrating || !wasCalibrating) return;
+  if (mode === "guided") overlayMode.value = 3;
+  else if (mode === "auto" && overlayMode.value === 3) overlayMode.value = 0;
+  else if (mode !== "auto" && overlayMode.value === 2) overlayMode.value = 1;
 });
 
 const bypassVal = computed<boolean>({
   get: () => useStateStore().bypassMinCalibrationImages,
   set: (v) => (useStateStore().bypassMinCalibrationImages = v)
 });
-const minCount = computed(() => (bypassVal.value ? 10 : 100));
-const hasEnoughImages = computed(() => useStateStore().calibrationData.imageCount >= minCount.value);
+// Guided capture only keeps views that add something, so it needs fewer of them. Judge by how the
+// dataset was collected, since the mode switches to manual for review.
+const usedGuidedCapture = ref(false);
+watch(
+  [captureMode, isCalibrating],
+  ([mode, calibrating]) => {
+    if (!calibrating) usedGuidedCapture.value = false;
+    else if (mode === "guided") usedGuidedCapture.value = true;
+  },
+  { immediate: true }
+);
+const minCount = computed(() => (bypassVal.value ? 10 : usedGuidedCapture.value ? 30 : 100));
+const hasEnoughImages = computed(() => {
+  const { imageCount, storageLimited } = useStateStore().calibrationData;
+  return imageCount >= minCount.value || (usedGuidedCapture.value && storageLimited && imageCount >= 10);
+});
 
 const showCalDialog = ref(false);
 const selectedVideoFormat = ref<VideoFormat | undefined>(undefined);
@@ -651,10 +844,16 @@ const updateCameraBlueGain = (value: number) => {
               :disabled="isCalibrating"
               tooltip="If enabled, Photon will use the old OpenCV pattern for calibration (the top left square is a marker)."
             />
-            <pv-switch
-              v-model="autoCalibration"
-              label="Auto Calibration"
-              tooltip="When enabled, snapshots are taken automatically as you move the board. Can be toggled at any time, even while calibrating."
+            <pv-select
+              v-model="captureMode"
+              label="Snapshot Capture"
+              tooltip="Manual: you take each snapshot. Auto: takes one whenever the board has moved and is held still. Guided: takes sharp views that add new positions, distances or angles, and tells you what is missing. Can be changed while calibrating."
+              :select-cols="8"
+              :items="[
+                { value: 'manual', name: 'Manual' },
+                { value: 'auto', name: 'Auto' },
+                { value: 'guided', name: 'Guided' }
+              ]"
             />
             <pv-select
               v-model="paperType"
@@ -738,7 +937,7 @@ const updateCameraBlueGain = (value: number) => {
               :icon="!isCalibrating || hasEnoughImages ? IconFlagCheckered : IconFlagOffOutline"
               block
               :disabled="!isCalibrating || !settingsValid"
-              @click="endCalibration"
+              @click="hasEnoughImages ? finishCalibration() : endCalibration(true)"
             >
               <span class="calib-btn-label">
                 {{ !isCalibrating || hasEnoughImages ? "Finish Calibration" : "Cancel Calibration" }}
@@ -758,6 +957,26 @@ const updateCameraBlueGain = (value: number) => {
           >
             <span class="calib-btn-label">View Pending Calibration</span>
           </pv-button>
+        </div>
+        <div v-if="isCalibrating" class="flex gap-4 pb-5">
+          <div class="flex-1">
+            <pv-button
+              size="sm"
+              variant="passive"
+              :icon="IconImageMultiple"
+              block
+              :disabled="useStateStore().calibrationData.imageCount === 0"
+              @click="openSnapshotsDialog"
+            >
+              <span class="calib-btn-label">Review Snapshots</span>
+            </pv-button>
+          </div>
+          <!-- With too few images, the Finish button above already cancels -->
+          <div v-if="hasEnoughImages" class="flex-1">
+            <pv-button size="sm" variant="danger" :icon="IconFlagOffOutline" block @click="endCalibration(true)">
+              <span class="calib-btn-label">Discard Calibration</span>
+            </pv-button>
+          </div>
         </div>
         <div>
           <pv-button
@@ -779,11 +998,18 @@ const updateCameraBlueGain = (value: number) => {
           :icon="IconAlertCircleOutline"
         />
         <pv-alert
-          v-if="isCalibrating && useStateStore().calibrationData.autoCalibrate"
+          v-if="isCalibrating && captureMode === 'auto'"
           class="mt-5"
           color="info"
           text="Hold the board still in view. Snapshots are taken automatically once the board has moved far enough from the last snapshot — or press Take Snapshot to capture the current board manually."
           :icon="IconInformationOutline"
+        />
+        <pv-alert
+          v-if="isCalibrating && usedGuidedCapture && useStateStore().calibrationData.ready"
+          class="mt-5"
+          color="success"
+          text="Good coverage and accuracy. You can finish the calibration, or keep improving it."
+          :icon="IconCheck"
         />
         <div v-if="isCalibrating" class="pt-5">
           <div class="flex flex-wrap items-center justify-between gap-4 pb-5">
@@ -798,10 +1024,17 @@ const updateCameraBlueGain = (value: number) => {
               :switch-cols="6"
             />
           </div>
+          <div class="pb-5 text-sm">
+            {{ useStateStore().calibrationData.distinctViews }} distinct views ·
+            {{ useStateStore().calibrationData.sampledCells }} of
+            {{ useStateStore().calibrationData.totalCells }} regions sampled ·
+            {{ useStateStore().calibrationData.scaleBands }} distance ranges ·
+            {{ useStateStore().calibrationData.tiltedViews }} tilts
+          </div>
           <pv-select
             v-model="overlayMode"
             label="Calibration Overlay"
-            tooltip="What to draw on the calibration stream: collected corners, nothing, or the last snapshot centroid with the exclusion zone the next snapshot must be outside of"
+            tooltip="What to draw on the calibration stream: collected corners, nothing, the last snapshot centroid with the exclusion zone the next snapshot must be outside of, or how many distinct views cover each region (M = missing, W = weak, S = sampled)"
             :items="overlayItems"
             :select-cols="8"
           />
@@ -849,7 +1082,7 @@ const updateCameraBlueGain = (value: number) => {
             :max="100"
             :slider-cols="8"
             @update:modelValue="
-              (args) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraContrast: args }, false)
+              (args: number) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraContrast: args }, false)
             "
           />
           <pv-slider
@@ -861,7 +1094,7 @@ const updateCameraBlueGain = (value: number) => {
             :max="100"
             :slider-cols="8"
             @update:modelValue="
-              (args) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraGamma: args }, false)
+              (args: number) => useCameraSettingsStore().changeCurrentPipelineSetting({ cameraGamma: args }, false)
             "
           />
           <pv-slider
@@ -911,6 +1144,14 @@ const updateCameraBlueGain = (value: number) => {
           <template v-else-if="calibSuccess">
             <pv-icon color="#00ff00" size="70" :icon="IconCheck" />
             <div>Camera has been successfully calibrated for {{ calibratedResolutionString }}!</div>
+            <calibration-trust
+              v-if="calibratedResult"
+              :repeatability="calibratedResult.repeatability"
+              class="mt-3 text-left"
+            />
+            <div v-if="replacedTrust" class="mt-2 text-sm">
+              The calibration it replaced: {{ formatTrust(replacedTrust.typicalPercent) }}
+            </div>
           </template>
           <template v-else-if="calibEndpointFail">
             <pv-icon color="gray" size="70" :icon="IconHelpCircleOutline" />
@@ -939,6 +1180,75 @@ const updateCameraBlueGain = (value: number) => {
           >
             OK
           </pv-button>
+        </div>
+      </pv-card>
+    </pv-dialog>
+    <pv-dialog v-model="replaceDialogOpen" width="700px" persistent>
+      <pv-card>
+        <div class="pb-2 text-lg font-semibold">
+          {{ comparisonTitle }}
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <div class="pb-1 font-semibold">Saved ({{ savedCalibration?.numSnapshots ?? "?" }} snapshots)</div>
+            <calibration-trust :repeatability="savedCalibration?.repeatability" />
+          </div>
+          <div>
+            <div class="pb-1 font-semibold">New ({{ newCalibration?.numSnapshots ?? "?" }} snapshots)</div>
+            <calibration-trust :repeatability="newCalibration?.repeatability" />
+          </div>
+        </div>
+        <div class="py-3 text-sm">
+          <strong>Use the new one if you changed the focus or the lens since the saved calibration was made.</strong>
+          The saved one no longer fits the camera then, however good it was.
+          <template v-if="comparison === 'unclear'">
+            Otherwise, collecting more snapshots is the best way to get a clear improvement.
+          </template>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <pv-button variant="text" @click="collectMoreSnapshots">Collect More Snapshots</pv-button>
+          <pv-button :variant="savedLooksBetter ? 'primary' : 'passive'" @click="keepSavedCalibration"
+            >Keep Saved</pv-button
+          >
+          <pv-button :variant="newLooksBetter ? 'primary' : 'passive'" @click="replaceCalibration">Use New</pv-button>
+        </div>
+      </pv-card>
+    </pv-dialog>
+    <pv-dialog v-model="showSnapshotsDialog" width="900px">
+      <pv-card>
+        <div class="pb-2 text-lg font-semibold">
+          <template v-if="useStateStore().calibrationData.imageCount > 0">
+            Snapshot {{ viewedSnapshot + 1 }} of {{ useStateStore().calibrationData.imageCount }}
+          </template>
+          <template v-else>No snapshots left</template>
+        </div>
+        <img
+          v-if="useStateStore().calibrationData.imageCount > 0"
+          :src="snapshotUrl"
+          alt="Collected snapshot with detected corners"
+          class="max-h-[60vh] w-full object-contain"
+        />
+        <div class="py-3 text-sm">
+          Capture is set to manual while you review. Switch it back to collect more views automatically.
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <pv-button variant="text" :disabled="viewedSnapshot === 0" @click="viewedSnapshot--">Previous</pv-button>
+          <pv-button
+            variant="text"
+            :disabled="viewedSnapshot >= useStateStore().calibrationData.imageCount - 1"
+            @click="viewedSnapshot++"
+          >
+            Next
+          </pv-button>
+          <pv-button
+            variant="danger"
+            :loading="removingSnapshot"
+            :disabled="useStateStore().calibrationData.imageCount === 0"
+            @click="removeViewedSnapshot"
+          >
+            Remove
+          </pv-button>
+          <pv-button variant="text" @click="showSnapshotsDialog = false">Close</pv-button>
         </div>
       </pv-card>
     </pv-dialog>

@@ -376,6 +376,7 @@ export const useCameraSettingsStore = defineStore("cameraSettings", {
         useOldPattern: boolean;
         tagFamily: CalibrationTagFamilies;
         autoCalibrate: boolean;
+        guidedCapture: boolean;
       },
       cameraUniqueName: string = useStateStore().currentCameraUniqueName
     ) {
@@ -417,6 +418,19 @@ export const useCameraSettingsStore = defineStore("cameraSettings", {
      */
     cancelCalibration(cameraUniqueName: string = useStateStore().currentCameraUniqueName) {
       return axios.post("calibration/cancel", { cameraUniqueName: cameraUniqueName });
+    },
+    /**
+     * Remove a snapshot from the calibration in progress.
+     *
+     * @param snapshotIndex index of the snapshot in the order it was collected
+     * @param cameraUniqueName the unique name of the camera.
+     * @return HTTP request promise to the backend
+     */
+    removeCalibrationSnapshot(
+      snapshotIndex: number,
+      cameraUniqueName: string = useStateStore().currentCameraUniqueName
+    ) {
+      return axios.post("calibration/removeSnapshot", { cameraUniqueName, snapshotIndex });
     },
 
     importCalibrationFromData(

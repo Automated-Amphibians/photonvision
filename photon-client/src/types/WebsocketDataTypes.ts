@@ -1,4 +1,5 @@
 import type {
+  CalibrationRepeatability,
   CameraCalibrationResult,
   GeneralSettings,
   LightingSettings,
@@ -79,6 +80,10 @@ export interface WebsocketNTUpdate {
 // key is the index of the camera, value is that camera's result
 export type WebsocketPipelineResultUpdate = Record<string, PipelineResult>;
 
+export interface CalibrationTrustPoint extends CalibrationRepeatability {
+  snapshots: number;
+}
+
 export interface WebsocketCalibrationData {
   patternWidth: number;
   boardType: number;
@@ -91,6 +96,19 @@ export interface WebsocketCalibrationData {
   markerSizeMm: number;
   autoCalibrate?: boolean;
   movedFarEnough?: boolean | null;
+  guidedCapture?: boolean;
+  distinctViews?: number;
+  sampledCells?: number;
+  totalCells?: number;
+  scaleBands?: number;
+  tiltedViews?: number;
+  ready?: boolean;
+  storageLimited?: boolean;
+  guidance?: string;
+  feedback?: string;
+  trustHistory?: CalibrationTrustPoint[];
+  nextTrustAt?: number;
+  estimatingTrust?: boolean;
 }
 
 export interface IncomingWebsocketData {

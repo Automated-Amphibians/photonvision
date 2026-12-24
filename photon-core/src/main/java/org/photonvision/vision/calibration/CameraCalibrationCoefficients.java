@@ -65,6 +65,9 @@ public class CameraCalibrationCoefficients implements Releasable {
     // Solver optimization inputs, or null if not available (e.g. legacy calibrations)
     public final OptimizationInputs optimizationInputs;
 
+    /** Null if unknown, e.g. for imported calibrations or ones with too few snapshots */
+    public CalibrationRepeatability repeatability = null;
+
     /**
      * Contains all camera calibration data for a particular resolution of a camera. Designed for
      * use with standard opencv camera calibration matrices. For details on the layout of camera
@@ -195,16 +198,19 @@ public class CameraCalibrationCoefficients implements Releasable {
         rotatedIntrinsics.release();
         rotatedDistCoeffs.release();
 
-        return new CameraCalibrationCoefficients(
-                rotatedImageSize,
-                newIntrinsics,
-                newDistCoeffs,
-                calobjectWarp,
-                observations,
-                calobjectSize,
-                calobjectSpacing,
-                lensmodel,
-                optimizationInputs);
+        var rotated =
+                new CameraCalibrationCoefficients(
+                        rotatedImageSize,
+                        newIntrinsics,
+                        newDistCoeffs,
+                        calobjectWarp,
+                        observations,
+                        calobjectSize,
+                        calobjectSpacing,
+                        lensmodel,
+                        optimizationInputs);
+        rotated.repeatability = repeatability;
+        return rotated;
     }
 
     public Mat getCameraIntrinsicsMat() {
@@ -249,16 +255,19 @@ public class CameraCalibrationCoefficients implements Releasable {
     }
 
     public UICameraCalibrationCoefficients cloneWithoutObservations() {
-        return new UICameraCalibrationCoefficients(
-                resolution,
-                cameraIntrinsics,
-                distCoeffs,
-                calobjectWarp,
-                observations,
-                calobjectSize,
-                calobjectSpacing,
-                lensmodel,
-                null);
+        var clone =
+                new UICameraCalibrationCoefficients(
+                        resolution,
+                        cameraIntrinsics,
+                        distCoeffs,
+                        calobjectWarp,
+                        observations,
+                        calobjectSize,
+                        calobjectSpacing,
+                        lensmodel,
+                        null);
+        clone.repeatability = repeatability;
+        return clone;
     }
 
     /**

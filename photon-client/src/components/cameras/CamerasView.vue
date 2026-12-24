@@ -10,10 +10,21 @@ import IconExport from "~icons/mdi/export";
 import IconCheckerboard from "~icons/mdi/checkerboard";
 import IconHandBackRight from "~icons/mdi/hand-back-right";
 import IconArrowExpand from "~icons/mdi/arrow-expand";
+import CalibrationTrustTrend from "@/components/cameras/CalibrationTrustTrend.vue";
+import FocusAssistant from "@/components/cameras/FocusAssistant.vue";
 import type { ToggleItem } from "@/components/common/form/pv-toggle-group.vue";
 
 const showAutoCalibrationHint = computed(
-  () => useCameraSettingsStore().isCalibrationMode && useStateStore().calibrationData.autoCalibrate
+  () =>
+    useCameraSettingsStore().isCalibrationMode &&
+    useStateStore().calibrationData.autoCalibrate &&
+    !useStateStore().calibrationData.guidedCapture
+);
+const showGuidedCalibrationHint = computed(
+  () =>
+    useCameraSettingsStore().isCalibrationMode &&
+    useStateStore().calibrationData.autoCalibrate &&
+    useStateStore().calibrationData.guidedCapture
 );
 
 const calibrationAlertState = computed<"missing" | "moved" | "tooClose">(() => {
@@ -97,7 +108,7 @@ const streamToggleModel = computed<string[]>({
         v-if="useCameraSettingsStore().isFocusMode"
         class="text-pv-primary inline-flex rounded-full px-3 py-1 text-sm font-medium"
       >
-        Focus: {{ Math.round(useStateStore().currentPipelineResults?.focus || 0) }}
+        Scene score: {{ Math.round(useStateStore().currentPipelineResults?.focus || 0) }}
       </span>
       <div class=" ">
         <pv-switch
@@ -133,6 +144,15 @@ const streamToggleModel = computed<string[]>({
         :disabled="streamToggleDisabled"
       />
     </div>
+    <focus-assistant v-if="useCameraSettingsStore().isFocusMode" class="px-5 pt-0 pb-5" />
+    <!-- Next to the stream, to be visible while holding the board -->
+    <div v-if="showGuidedCalibrationHint" class="px-5 pt-0 pb-5" role="status">
+      <pv-alert color="info" :icon="useStateStore().calibrationData.ready ? IconCheckerboard : IconArrowExpand">
+        <div class="text-lg font-semibold">{{ useStateStore().calibrationData.guidance }}</div>
+        <div>{{ useStateStore().calibrationData.feedback || "Show the calibration board" }}</div>
+      </pv-alert>
+    </div>
+    <calibration-trust-trend v-if="useCameraSettingsStore().isCalibrationMode" class="mx-5 mb-5" />
     <div v-if="showAutoCalibrationHint" class="flex flex-col gap-2 px-5 pt-0 pb-5">
       <pv-alert
         color="warning"

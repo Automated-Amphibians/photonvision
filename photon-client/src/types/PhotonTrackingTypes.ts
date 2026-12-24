@@ -61,12 +61,29 @@ export interface MultitagResult {
   fiducialIDsUsed: number[];
 }
 
+export interface FocusAssistantStatus {
+  state: "NO_TARGET" | "UNMEASURABLE" | "SETTLING" | "MOVING" | "TARGET_CHANGED" | "READY";
+  // How far along the next reading is, from 0 to 1
+  progress: number;
+  target?: string;
+  // Edge widths in pixels; lower is sharper. Missing until there has been a settled reading.
+  edgeWidth?: number;
+  readingAgeMs?: number;
+  // Updated even while the target moves
+  roughWidth?: number;
+  best?: number;
+  atBest: boolean;
+  tooBright: boolean;
+  markers: number;
+}
+
 export interface PipelineResult {
   sequenceID: number;
   fps: number;
   latency: number;
   // Focus pipeline
   focus?: number;
+  focusAssistant?: FocusAssistantStatus;
   targets: PhotonTarget[];
   // undefined if multitag failed or non-tag pipeline
   multitagResult?: MultitagResult;

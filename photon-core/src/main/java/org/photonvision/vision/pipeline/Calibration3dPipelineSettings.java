@@ -36,6 +36,10 @@ public class Calibration3dPipelineSettings extends AdvancedPipelineSettings {
     public boolean drawAllSnapshots;
     public boolean showExclusionZone = false;
 
+    // Selects guided capture instead of the centroid-based selection when autoCalibrate is on
+    public boolean guidedCapture = false;
+    public boolean showObservationCoverage = false;
+
     public Calibration3dPipelineSettings() {
         super();
         this.cameraAutoExposure = true;

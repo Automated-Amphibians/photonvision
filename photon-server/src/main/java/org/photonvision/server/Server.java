@@ -163,6 +163,8 @@ public class Server {
         app.post("/api/calibration/compute", RequestHandler::onCalibrationComputeRequest);
         app.post("/api/calibration/commit", RequestHandler::onCalibrationCommitRequest);
         app.post("/api/calibration/cancel", RequestHandler::onCalibrationCancelRequest);
+        app.get("/api/calibration/snapshot", RequestHandler::onCollectedSnapshotRequest);
+        app.post("/api/calibration/removeSnapshot", RequestHandler::onRemoveSnapshotRequest);
         app.post("/api/calibration/importFromData", RequestHandler::onDataCalibrationImportRequest);
         app.post("/api/calibration/remove", RequestHandler::onCalibrationRemoveRequest);
 

@@ -18,14 +18,24 @@
 package org.photonvision.vision.pipeline.result;
 
 import java.util.List;
+import org.photonvision.vision.focus.FocusTracker;
 import org.photonvision.vision.frame.Frame;
 
 public class FocusPipelineResult extends CVPipelineResult {
+    /** Variance of the whole image's Laplacian. Only comparable for an unchanged scene. */
     public final double focus;
 
+    public final FocusTracker.Status assistant;
+
     public FocusPipelineResult(
-            long seq, double latencyNanos, double fps, Frame outputFrame, double focus) {
+            long seq,
+            double latencyNanos,
+            double fps,
+            Frame outputFrame,
+            double focus,
+            FocusTracker.Status assistant) {
         super(seq, latencyNanos, fps, List.of(), outputFrame);
         this.focus = focus;
+        this.assistant = assistant;
     }
 }

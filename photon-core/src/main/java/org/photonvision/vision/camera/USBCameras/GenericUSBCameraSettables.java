@@ -89,7 +89,8 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
         // Prefer raw properties so the percentage mapping below uses the driver's real range.
         // Names differ by OS: V4L is lowercase, Windows DirectShow is capitalized.
         contrastProp =
-                findOptionalProperty("raw_contrast", "raw_Contrast", "contrast", "Contrast").orElse(null);
+                findOptionalProperty("raw_contrast", "raw_Contrast", "contrast", "Contrast")
+                        .orElse(null);
         gammaProp = findOptionalProperty("raw_gamma", "raw_Gamma", "gamma", "Gamma").orElse(null);
     }
 
@@ -315,7 +316,8 @@ public class GenericUSBCameraSettables extends VisionSourceSettables {
         double pct = Math.clamp(percent, 0, 100);
         int raw = (int) Math.round(prop.getMin() + pct * (prop.getMax() - prop.getMin()) / 100.0);
         try {
-            logger.debug("Setting property " + prop.getName() + " to " + raw + " (" + percent + "%)");
+            logger.debug(
+                    "Setting property " + prop.getName() + " to " + raw + " (" + percent + "%)");
             prop.set(raw);
         } catch (VideoException e) {
             logger.error("Failed to set " + prop.getName() + "!", e);

@@ -26,6 +26,7 @@ import org.photonvision.common.dataflow.DataChangeService;
 import org.photonvision.common.dataflow.events.OutgoingUIEvent;
 import org.photonvision.common.logging.LogGroup;
 import org.photonvision.common.logging.Logger;
+import org.photonvision.vision.focus.FocusTracker;
 import org.photonvision.vision.pipeline.result.CVPipelineResult;
 import org.photonvision.vision.pipeline.result.CalibrationPipelineResult;
 import org.photonvision.vision.pipeline.result.FocusPipelineResult;
@@ -63,7 +64,8 @@ public class UIDataPublisher implements CVPipelineResultConsumer {
             double latency,
             List<TrackedTarget.UiTargetData> targets,
             List<String> classNames,
-            double focus) {}
+            double focus,
+            FocusTracker.Status focusAssistant) {}
 
     @Json
     public record PipelineResultDataWithMultitagAndFocus(
@@ -73,7 +75,8 @@ public class UIDataPublisher implements CVPipelineResultConsumer {
             List<TrackedTarget.UiTargetData> targets,
             List<String> classNames,
             MultitagData multitagResult,
-            double focus) {}
+            double focus,
+            FocusTracker.Status focusAssistant) {}
 
     private final String uniqueName;
     private long lastUIResultUpdateTime = 0;
@@ -109,6 +112,8 @@ public class UIDataPublisher implements CVPipelineResultConsumer {
                                                 multitag.fiducialIDsUsed))
                         .orElse(null);
         var focus = result instanceof FocusPipelineResult focusResult ? focusResult.focus : null;
+        var assistant =
+                result instanceof FocusPipelineResult focusResult ? focusResult.assistant : null;
 
         var pipelineResult =
                 multitagData != null
@@ -120,7 +125,8 @@ public class UIDataPublisher implements CVPipelineResultConsumer {
                                         uiTargets,
                                         result.objectDetectionClassNames,
                                         multitagData,
-                                        focus)
+                                        focus,
+                                        assistant)
                                 : new PipelineResultDataWithMultitag(
                                         result.sequenceID,
                                         result.fps,
@@ -135,7 +141,8 @@ public class UIDataPublisher implements CVPipelineResultConsumer {
                                         result.getLatencyMillis(),
                                         uiTargets,
                                         result.objectDetectionClassNames,
-                                        focus)
+                                        focus,
+                                        assistant)
                                 : new PipelineResultData(
                                         result.sequenceID,
                                         result.fps,

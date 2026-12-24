@@ -18,6 +18,7 @@
 package org.photonvision.vision.pipeline;
 
 import io.avaje.jsonb.Json;
+import java.util.List;
 import org.opencv.objdetect.Objdetect;
 
 @Json
@@ -36,6 +37,29 @@ public class UICalibrationData {
     // Null when no board is visible; otherwise whether the board has moved far enough from the last
     // snapshot and the user should hold still
     public Boolean movedFarEnough = null;
+
+    // Dataset summary, reported in every capture mode
+    public boolean guidedCapture = false;
+    public int distinctViews;
+    public int sampledCells;
+    public int totalCells;
+    public int scaleBands;
+    public int tiltedViews;
+    public boolean ready;
+    public boolean storageLimited;
+
+    /** Estimated accuracy after a number of snapshots; see CalibrationRepeatability */
+    @Json
+    public record TrustPoint(int snapshots, double typicalPercent, double edgePercent) {}
+
+    // Every estimate made during this session, and when to expect the next one
+    public List<TrustPoint> trustHistory = List.of();
+    public int nextTrustAt;
+    public boolean estimatingTrust;
+
+    // Guided capture only: what the dataset needs next, and what happened to the current frame
+    public String guidance = "";
+    public String feedback = "";
 
     public UICalibrationData() {}
 

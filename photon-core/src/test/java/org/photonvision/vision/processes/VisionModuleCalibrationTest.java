@@ -19,6 +19,7 @@ package org.photonvision.vision.processes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -237,6 +238,39 @@ public class VisionModuleCalibrationTest {
     }
 
     @Test
+    public void guidedOverlayDoesNotCarryIntoOtherModes() throws Exception {
+        setupModule("guidedOverlayDoesNotCarryIntoOtherModes");
+        var settings = pipelineManager.calibration3dPipeline.getSettings();
+
+        var guided = calibrationStartData();
+        guided.autoCalibrate = true;
+        guided.guidedCapture = true;
+        module.startCalibration(guided);
+        awaitCalibrationMode(true);
+        assertTrue(settings.showObservationCoverage);
+        assertFalse(settings.drawAllSnapshots);
+        module.cancelCalibration();
+        awaitCalibrationMode(false);
+
+        var auto = calibrationStartData();
+        auto.autoCalibrate = true;
+        module.startCalibration(auto);
+        awaitCalibrationMode(true);
+        assertFalse(settings.showObservationCoverage);
+        assertTrue(settings.drawAllSnapshots);
+
+        // An overlay the user picked for auto capture is kept
+        settings.drawAllSnapshots = false;
+        settings.showExclusionZone = true;
+        module.cancelCalibration();
+        awaitCalibrationMode(false);
+        module.startCalibration(auto);
+        awaitCalibrationMode(true);
+        assertTrue(settings.showExclusionZone);
+        assertFalse(settings.drawAllSnapshots);
+    }
+
+    @Test
     public void startThenComplete() throws Exception {
         setupModule("startThenComplete");
 
@@ -269,17 +303,54 @@ public class VisionModuleCalibrationTest {
 
         var committed = module.commitCalibration();
 
-        // Commit recomputes; the previously pending result is discarded in favor of the new solve
-        assertNotSame(pending, committed);
+        // No snapshots changed since the compute, so the reviewed result is what gets saved
+        assertSame(pending, committed);
         assertNull(module.getPendingCalibration());
-        assertReleased(pending);
 
         assertEquals(1, config.calibrations.size());
         assertSame(committed, config.calibrations.get(0));
         assertNotReleased(committed);
 
         assertTrue(preliminaryImageDirs().isEmpty());
+        assertNotNull(committed.repeatability);
+        assertTrue(committed.repeatability.typicalPercent() > 0);
         assertSnapshotMovedToPersistentDir(committed);
+    }
+
+    @Test
+    public void commitRecomputesWhenSnapshotsChanged() throws Exception {
+        setupModule("commitRecomputesWhenSnapshotsChanged");
+
+        startCalibration();
+        awaitCalibrationMode(true);
+
+        var pending = module.computeCalibration();
+        assertTrue(module.removeCalibrationSnapshot(0));
+        var committed = module.commitCalibration();
+
+        assertNotSame(pending, committed);
+        assertReleased(pending);
+        assertNotReleased(committed);
+        assertEquals(1, config.calibrations.size());
+        assertTrue(preliminaryImageDirs().isEmpty());
+        assertSnapshotMovedToPersistentDir(committed);
+    }
+
+    @Test
+    public void failedCommitKeepsSession() throws Exception {
+        setupModule("failedCommitKeepsSession");
+
+        startCalibration();
+        awaitCalibrationMode(true);
+
+        // Nothing to solve with
+        var pipeline = pipelineManager.calibration3dPipeline;
+        while (!pipeline.foundCornersList.isEmpty()) module.removeCalibrationSnapshot(0);
+        assertNull(module.commitCalibration());
+
+        awaitCalibrationMode(true);
+        assertTrue(config.calibrations.isEmpty());
+        assertTrue(preliminaryImageDirs().isEmpty());
     }
 
     @Test
@@ -300,10 +371,9 @@ public class VisionModuleCalibrationTest {
 
         var committed = module.commitCalibration();
 
-        // Commit recomputes; both previously pending results are released
+        // No snapshots changed since the last compute, so that result is what gets saved
         assertNull(module.getPendingCalibration());
-        assertNotSame(secondPending, committed);
-        assertReleased(secondPending);
+        assertSame(secondPending, committed);
 
         assertEquals(1, config.calibrations.size());
         assertSame(committed, config.calibrations.get(0));

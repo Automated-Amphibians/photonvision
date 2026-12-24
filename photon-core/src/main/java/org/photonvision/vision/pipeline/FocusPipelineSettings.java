@@ -20,6 +20,9 @@ package org.photonvision.vision.pipeline;
 import org.photonvision.vision.processes.PipelineManager;
 
 public class FocusPipelineSettings extends CVPipelineSettings {
+    /** Changing this makes the focus assistant forget its best reading. */
+    public int focusResetCount = 0;
+
     public FocusPipelineSettings() {
         super();
         pipelineNickname = "Focus Camera";

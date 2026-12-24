@@ -5,6 +5,7 @@ import type { AutoReconnectingWebsocket } from "@/lib/AutoReconnectingWebsocket"
 import type { MultitagResult, PipelineResult } from "@/types/PhotonTrackingTypes";
 import { useCameraSettingsStore } from "@/stores/settings/CameraSettingsStore";
 import type {
+  CalibrationTrustPoint,
   WebsocketCalibrationData,
   WebsocketLogMessage,
   WebsocketNTUpdate,
@@ -44,6 +45,20 @@ interface StateStore {
     autoCalibrate: boolean;
     // Null when the backend reports no board visible during auto calibration
     movedFarEnough: boolean | null;
+    guidedCapture: boolean;
+    distinctViews: number;
+    sampledCells: number;
+    totalCells: number;
+    scaleBands: number;
+    tiltedViews: number;
+    ready: boolean;
+    storageLimited: boolean;
+    guidance: string;
+    feedback: string;
+    // Accuracy estimates made while collecting snapshots, oldest first
+    trustHistory: CalibrationTrustPoint[];
+    nextTrustAt: number;
+    estimatingTrust: boolean;
   };
 
   // UI-only flag to allow calibration with fewer than the recommended number of snapshots
@@ -96,7 +111,20 @@ export const useStateStore = defineStore("state", {
         imageCount: 0,
         videoFormatIndex: 0,
         autoCalibrate: false,
-        movedFarEnough: null
+        movedFarEnough: null,
+        guidedCapture: false,
+        distinctViews: 0,
+        sampledCells: 0,
+        totalCells: 0,
+        scaleBands: 0,
+        tiltedViews: 0,
+        ready: false,
+        storageLimited: false,
+        guidance: "",
+        feedback: "",
+        trustHistory: [],
+        nextTrustAt: 0,
+        estimatingTrust: false
       },
 
       bypassMinCalibrationImages: false,
@@ -172,7 +200,20 @@ export const useStateStore = defineStore("state", {
         imageCount: data.count,
         videoFormatIndex: data.videoModeIndex,
         autoCalibrate: data.autoCalibrate ?? false,
-        movedFarEnough: data.movedFarEnough ?? null
+        movedFarEnough: data.movedFarEnough ?? null,
+        guidedCapture: data.guidedCapture ?? false,
+        distinctViews: data.distinctViews ?? 0,
+        sampledCells: data.sampledCells ?? 0,
+        totalCells: data.totalCells ?? 0,
+        scaleBands: data.scaleBands ?? 0,
+        tiltedViews: data.tiltedViews ?? 0,
+        ready: data.ready ?? false,
+        storageLimited: data.storageLimited ?? false,
+        guidance: data.guidance ?? "",
+        feedback: data.feedback ?? "",
+        trustHistory: data.trustHistory ?? [],
+        nextTrustAt: data.nextTrustAt ?? 0,
+        estimatingTrust: data.estimatingTrust ?? false
       };
     },
     updateDiscoveredCameras(data: VsmState) {
