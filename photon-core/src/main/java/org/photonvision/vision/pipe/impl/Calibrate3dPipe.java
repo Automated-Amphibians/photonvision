@@ -33,6 +33,7 @@ import org.photonvision.common.LoadJNI.JNITypes;
 import org.photonvision.common.logging.LogGroup;
 import org.photonvision.common.logging.Logger;
 import org.photonvision.common.util.math.MathUtils;
+import org.photonvision.estimation.OpenCVHelp;
 import org.photonvision.mrcal.MrCalJNI;
 import org.photonvision.mrcal.MrCalJNI.MrCalObservation;
 import org.photonvision.mrcal.MrCalJNI.MrCalResult;
@@ -388,7 +389,7 @@ public class Calibrate3dPipe
             var rvec = new Mat();
             var tvec = new Mat();
 
-            Calib3d.solvePnP(
+            OpenCVHelp.solvePNP_ITERATIVE(
                     observation.objectPoints,
                     observation.imagePoints,
                     cameraMatrixMat.getAsMatOfDouble(),

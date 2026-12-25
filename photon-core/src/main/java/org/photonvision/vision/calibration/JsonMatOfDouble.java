@@ -85,6 +85,7 @@ public class JsonMatOfDouble implements Releasable {
         return this.wrappedMat;
     }
 
+    /** Returns this as a Mat. Row vectors are returned as column vectors. */
     public MatOfDouble getAsMatOfDouble() {
         if (this.released) {
             throw new RuntimeException("This calibration object was already released");
@@ -92,7 +93,11 @@ public class JsonMatOfDouble implements Releasable {
 
         if (this.wrappedMatOfDouble == null) {
             this.wrappedMatOfDouble = new MatOfDouble();
-            getAsMat().convertTo(wrappedMatOfDouble, CvType.CV_64F);
+            // OpenCV's Java bindings treat vectors that aren't a single column as empty. Without
+            // this, solvePnP and projectPoints would silently ignore the lens distortion.
+            var mat = rows == 1 ? getAsMat().reshape(1, cols) : getAsMat();
+            mat.convertTo(wrappedMatOfDouble, CvType.CV_64F);
+            if (rows == 1) mat.release();
         }
         return this.wrappedMatOfDouble;
     }

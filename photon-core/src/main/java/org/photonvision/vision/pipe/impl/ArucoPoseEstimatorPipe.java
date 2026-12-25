@@ -22,10 +22,12 @@ import java.util.List;
 import org.opencv.calib3d.Calib3d;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.MatOfDouble;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.MatOfPoint3f;
 import org.opencv.core.Point3;
 import org.photonvision.common.util.math.MathUtils;
+import org.photonvision.estimation.OpenCVHelp;
 import org.photonvision.vision.pipe.CVPipe;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
@@ -38,6 +40,8 @@ public class ArucoPoseEstimatorPipe
         extends CVPipe<AprilTagDetection, AprilTagPoseEstimate, PoseEstimatorPipeParams> {
     // image points of marker corners
     private final MatOfPoint2f imagePoints = new MatOfPoint2f(Mat.zeros(4, 1, CvType.CV_32FC2));
+    private final MatOfPoint2f undistortedPoints = new MatOfPoint2f();
+    private final MatOfDouble noDistortion = new MatOfDouble();
     // rvec/tvec estimations from solvepnp
     private final List<Mat> rvecs = new ArrayList<>();
     private final List<Mat> tvecs = new ArrayList<>();
@@ -76,15 +80,19 @@ public class ArucoPoseEstimatorPipe
         imagePoints.put(2, 0, new float[] {(float) xCorn[3], (float) yCorn[3]});
         imagePoints.put(3, 0, new float[] {(float) xCorn[2], (float) yCorn[2]});
 
+        var cameraMatrix = params.calibration().getCameraIntrinsicsMat();
+        var distCoeffs = params.calibration().getDistCoeffsMat();
+        OpenCVHelp.undistortPoints(imagePoints, undistortedPoints, cameraMatrix, distCoeffs);
+
         float[] reprojErrors = new float[2];
         // very rarely the solvepnp solver returns NaN results, so we retry with slight noise added
         for (int i = 0; i < kNaNRetries + 1; i++) {
             // SolvePnP with SOLVEPNP_IPPE_SQUARE solver
             Calib3d.solvePnPGeneric(
                     objectPoints,
-                    imagePoints,
-                    params.calibration().getCameraIntrinsicsMat(),
-                    params.calibration().getDistCoeffsMat(),
+                    undistortedPoints,
+                    cameraMatrix,
+                    noDistortion,
                     rvecs,
                     tvecs,
                     false,
@@ -97,16 +105,28 @@ public class ArucoPoseEstimatorPipe
             reprojectionErrors.get(0, 0, reprojErrors);
             if (!Double.isNaN(reprojErrors[0])) break;
             else { // add noise and retry
-                double[] br = imagePoints.get(0, 0);
+                double[] br = undistortedPoints.get(0, 0);
                 br[0] -= 0.001;
                 br[1] -= 0.001;
-                imagePoints.put(0, 0, br);
+                undistortedPoints.put(0, 0, br);
             }
         }
 
         // create AprilTagPoseEstimate with results
         if (tvecs.isEmpty())
             return new AprilTagPoseEstimate(new Transform3d(), new Transform3d(), 0, 0);
+        // Report errors in the pixels of the original image
+        for (int i = 0; i < 2; i++) {
+            reprojErrors[i] =
+                    (float)
+                            OpenCVHelp.getReprojectionError(
+                                    objectPoints,
+                                    imagePoints,
+                                    rvecs.get(i),
+                                    tvecs.get(i),
+                                    cameraMatrix,
+                                    distCoeffs);
+        }
         // Convert OpenCV poses to the AprilTag convention so TrackedTarget's inverse
         // conversion restores the original poses.
         return new AprilTagPoseEstimate(
@@ -141,6 +161,8 @@ public class ArucoPoseEstimatorPipe
     @Override
     public void release() {
         imagePoints.release();
+        undistortedPoints.release();
+        noDistortion.release();
         for (var m : rvecs) m.release();
         rvecs.clear();
         for (var m : tvecs) m.release();

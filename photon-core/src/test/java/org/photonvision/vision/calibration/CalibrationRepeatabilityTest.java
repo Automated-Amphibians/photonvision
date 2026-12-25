@@ -79,13 +79,14 @@ class CalibrationRepeatabilityTest {
 
     @Test
     void reportsTheEffectOnTagPosition() {
-        // If the focal length depends on the snapshots by 1%, so does a tag's distance
+        // If the focal length depends on the snapshots by 1%, so does a tag's distance along the
+        // camera's axis. Most tags are off to a side, so their total distance changes a bit less
         var result =
                 CalibrationRepeatability.estimate(
                         snapshots(40),
                         calibration(900, NORMAL),
                         subset -> calibration(subset.contains(0) ? 900 : 909, NORMAL));
-        assertEquals(1, result.typicalPercent(), 0.15);
+        assertEquals(0.85, result.typicalPercent(), 0.1);
         assertTrue(result.edgePercent() >= result.typicalPercent());
     }
 
@@ -102,7 +103,7 @@ class CalibrationRepeatabilityTest {
                                                 ? 900
                                                 : Collections.min(subset) >= 30 ? 918 : 909,
                                         NORMAL));
-        assertEquals(2, result.typicalPercent(), 0.3);
+        assertEquals(1.7, result.typicalPercent(), 0.2);
     }
 
     @Test

@@ -69,10 +69,10 @@ public class CirclePNPTest {
         assertEquals(3, cameraCalibration.getCameraIntrinsicsMat().cols());
         assertEquals(1, cameraCalibration.distCoeffs.rows);
         assertEquals(5, cameraCalibration.distCoeffs.cols);
-        assertEquals(1, cameraCalibration.distCoeffs.getAsMatOfDouble().rows());
-        assertEquals(5, cameraCalibration.distCoeffs.getAsMatOfDouble().cols());
-        assertEquals(1, cameraCalibration.getDistCoeffsMat().rows());
-        assertEquals(5, cameraCalibration.getDistCoeffsMat().cols());
+        assertEquals(5, cameraCalibration.distCoeffs.getAsMatOfDouble().rows());
+        assertEquals(1, cameraCalibration.distCoeffs.getAsMatOfDouble().cols());
+        assertEquals(5, cameraCalibration.getDistCoeffsMat().rows());
+        assertEquals(1, cameraCalibration.getDistCoeffsMat().cols());
     }
 
     @Test

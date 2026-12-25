@@ -74,10 +74,10 @@ public class SolvePNPTest {
         assertEquals(3, cameraCalibration.getCameraIntrinsicsMat().cols());
         assertEquals(1, cameraCalibration.distCoeffs.rows);
         assertEquals(5, cameraCalibration.distCoeffs.cols);
-        assertEquals(1, cameraCalibration.distCoeffs.getAsMatOfDouble().rows());
-        assertEquals(5, cameraCalibration.distCoeffs.getAsMatOfDouble().cols());
-        assertEquals(1, cameraCalibration.getDistCoeffsMat().rows());
-        assertEquals(5, cameraCalibration.getDistCoeffsMat().cols());
+        assertEquals(5, cameraCalibration.distCoeffs.getAsMatOfDouble().rows());
+        assertEquals(1, cameraCalibration.distCoeffs.getAsMatOfDouble().cols());
+        assertEquals(5, cameraCalibration.getDistCoeffsMat().rows());
+        assertEquals(1, cameraCalibration.getDistCoeffsMat().cols());
     }
 
     @Test
@@ -197,7 +197,7 @@ public class SolvePNPTest {
         // these numbers are not *accurate*, but they are known and expected
         var expectedTrl =
                 new Translation3d(
-                        UnitConversions.inchesToMeters(236),
+                        UnitConversions.inchesToMeters(239),
                         UnitConversions.inchesToMeters(36),
                         UnitConversions.inchesToMeters(-53));
         assertTrue(

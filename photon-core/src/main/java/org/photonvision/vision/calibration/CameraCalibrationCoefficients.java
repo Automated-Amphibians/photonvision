@@ -125,8 +125,8 @@ public class CameraCalibrationCoefficients implements Releasable {
 
         // only adjust p1 and p2 the rest are radial distortion coefficients
 
-        double p1 = getDistCoeffsMat().get(0, 2)[0];
-        double p2 = getDistCoeffsMat().get(0, 3)[0];
+        double p1 = getDistCoeffsMat().get(2, 0)[0];
+        double p2 = getDistCoeffsMat().get(3, 0)[0];
 
         Size rotatedImageSize = null;
 
@@ -147,9 +147,9 @@ public class CameraCalibrationCoefficients implements Releasable {
                 rotatedIntrinsics.put(1, 2, cx);
 
                 // P1
-                rotatedDistCoeffs.put(0, 2, p2);
+                rotatedDistCoeffs.put(2, 0, p2);
                 // P2
-                rotatedDistCoeffs.put(0, 3, -p1);
+                rotatedDistCoeffs.put(3, 0, -p1);
 
                 // The rotated image size is the same as the unrotated image size, but the width and
                 // height are swapped
@@ -162,9 +162,9 @@ public class CameraCalibrationCoefficients implements Releasable {
                 rotatedIntrinsics.put(1, 2, resolution.height - cy);
 
                 // P1
-                rotatedDistCoeffs.put(0, 2, -p1);
+                rotatedDistCoeffs.put(2, 0, -p1);
                 // P2
-                rotatedDistCoeffs.put(0, 3, -p2);
+                rotatedDistCoeffs.put(3, 0, -p2);
 
                 // The rotated image size is the same as the unrotated image size
                 rotatedImageSize = resolution;
@@ -181,9 +181,9 @@ public class CameraCalibrationCoefficients implements Releasable {
                 rotatedIntrinsics.put(1, 2, resolution.width - cx);
 
                 // P1
-                rotatedDistCoeffs.put(0, 2, -p2);
+                rotatedDistCoeffs.put(2, 0, -p2);
                 // P2
-                rotatedDistCoeffs.put(0, 3, p1);
+                rotatedDistCoeffs.put(3, 0, p1);
 
                 // The rotated image size is the same as the unrotated image size, but the width and
                 // height are swapped
@@ -193,7 +193,12 @@ public class CameraCalibrationCoefficients implements Releasable {
 
         JsonMatOfDouble newIntrinsics = JsonMatOfDouble.fromMat(rotatedIntrinsics);
 
-        JsonMatOfDouble newDistCoeffs = JsonMatOfDouble.fromMat(rotatedDistCoeffs);
+        // Keep the original's shape
+        JsonMatOfDouble newDistCoeffs =
+                new JsonMatOfDouble(
+                        distCoeffs.rows,
+                        distCoeffs.cols,
+                        JsonMatOfDouble.fromMat(rotatedDistCoeffs).data);
 
         rotatedIntrinsics.release();
         rotatedDistCoeffs.release();

@@ -17,9 +17,10 @@
 
 package org.photonvision.vision.pipe.impl;
 
-import org.opencv.calib3d.Calib3d;
 import org.opencv.core.MatOfPoint2f;
 import org.opencv.core.Point;
+import org.opencv.imgproc.Imgproc;
+import org.photonvision.estimation.OpenCVHelp;
 import org.photonvision.vision.pipe.CVPipe;
 import org.wpilib.vision.apriltag.AprilTagDetection;
 import org.wpilib.vision.apriltag.AprilTagPoseEstimate;
@@ -35,7 +36,12 @@ public class UmichPoseEstimatorPipe
         super();
     }
 
-    MatOfPoint2f cornersMat = new MatOfPoint2f();
+    private final MatOfPoint2f cornersMat = new MatOfPoint2f();
+
+    // Where the homography maps the corners from, in the order the detector returns them
+    private final MatOfPoint2f tagCornersMat =
+            new MatOfPoint2f(
+                    new Point(-1, 1), new Point(1, 1), new Point(1, -1), new Point(-1, -1));
 
     @Override
     protected AprilTagPoseEstimate process(AprilTagDetection in) {
@@ -48,7 +54,7 @@ public class UmichPoseEstimatorPipe
         cornersMat.fromArray(corners);
 
         // Probably overwrites what was in temp before. I hope
-        Calib3d.undistortImagePoints(
+        OpenCVHelp.undistortPoints(
                 cornersMat,
                 cornersMat,
                 params.calibration().getCameraIntrinsicsMat(),
@@ -64,6 +70,14 @@ public class UmichPoseEstimatorPipe
             fixedCorners[i * 2 + 1] = corners[i].y;
         }
 
+        // The solver's initial guess comes from the homography, so it has to match the fixed
+        // corners.
+        // Starting from the distorted one, it may not converge for wide angle lenses.
+        var homographyMat = Imgproc.getPerspectiveTransform(tagCornersMat, cornersMat);
+        var fixedHomography = new double[9];
+        homographyMat.get(0, 0, fixedHomography);
+        homographyMat.release();
+
         // Create a new Detection with the fixed corners
         var corrected =
                 new AprilTagDetection(
@@ -71,7 +85,7 @@ public class UmichPoseEstimatorPipe
                         in.getId(),
                         in.getHamming(),
                         in.getDecisionMargin(),
-                        in.getHomography(),
+                        fixedHomography,
                         in.getCenterX(),
                         in.getCenterY(),
                         fixedCorners);
@@ -100,5 +114,6 @@ public class UmichPoseEstimatorPipe
     @Override
     public void release() {
         cornersMat.release();
+        tagCornersMat.release();
     }
 }

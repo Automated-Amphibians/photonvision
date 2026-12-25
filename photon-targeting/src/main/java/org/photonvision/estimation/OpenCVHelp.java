@@ -35,6 +35,7 @@ import org.opencv.core.Point;
 import org.opencv.core.Point3;
 import org.opencv.core.Rect;
 import org.opencv.core.RotatedRect;
+import org.opencv.core.TermCriteria;
 import org.opencv.imgproc.Imgproc;
 import org.photonvision.targeting.PnpResult;
 import org.photonvision.targeting.TargetCorner;
@@ -63,6 +64,13 @@ public final class OpenCVHelp {
         EDN_TO_NWU =
                 new Rotation3d(MatBuilder.fill(Nat.N3(), Nat.N3(), 0, 0, 1, -1, 0, 0, 0, -1, 0));
     }
+
+    /**
+     * OpenCV only takes 5 steps by default, which leaves points near the edges of a wide angle lens
+     * many pixels off. Stops as soon as the remaining error is negligible.
+     */
+    private static final TermCriteria UNDISTORT_CRITERIA =
+            new TermCriteria(TermCriteria.COUNT + TermCriteria.EPS, 100, 1e-6);
 
     private OpenCVHelp() {}
 
@@ -321,19 +329,22 @@ public final class OpenCVHelp {
         var fx = cameraMatrix.get(0, 0)[0];
         var fy = cameraMatrix.get(1, 1)[0];
 
-        var k1 = distCoeffs.get(0, 0)[0];
-        var k2 = distCoeffs.get(0, 1)[0];
-        var p1 = distCoeffs.get(0, 2)[0];
-        var p2 = distCoeffs.get(0, 3)[0];
-        var k3 = distCoeffs.get(0, 4)[0];
+        // May be a row or a column
+        var dist = new double[(int) distCoeffs.total()];
+        distCoeffs.get(0, 0, dist);
+        var k1 = dist[0];
+        var k2 = dist[1];
+        var p1 = dist[2];
+        var p2 = dist[3];
+        var k3 = dist[4];
 
         double k4 = 0;
         double k5 = 0;
         double k6 = 0;
-        if (distCoeffs.cols() == 8) {
-            k4 = distCoeffs.get(0, 5)[0];
-            k5 = distCoeffs.get(0, 6)[0];
-            k6 = distCoeffs.get(0, 7)[0];
+        if (dist.length >= 8) {
+            k4 = dist[5];
+            k5 = dist[6];
+            k6 = dist[7];
         }
 
         for (Point point : pointsList) {
@@ -421,7 +432,7 @@ public final class OpenCVHelp {
         var cameraMatrixMat = matrixToMat(cameraMatrix.getStorage());
         var distCoeffsMat = matrixToMat(distCoeffs.getStorage());
 
-        Calib3d.undistortImagePoints(pointsMat, pointsMat, cameraMatrixMat, distCoeffsMat);
+        undistortPoints(pointsMat, pointsMat, cameraMatrixMat, distCoeffsMat);
         var undistPoints = pointsMat.toArray();
 
         pointsMat.release();
@@ -429,6 +440,91 @@ public final class OpenCVHelp {
         distCoeffsMat.release();
 
         return undistPoints;
+    }
+
+    /**
+     * Undistort image points accurately, even for wide angle lenses. The results are still in
+     * pixels, as seen by a camera with the same camera matrix but no distortion.
+     *
+     * <p>Passing distortion coefficients to {@code solvePnP} instead makes it use OpenCV's own
+     * undistortion, which is not accurate enough for wide angle lenses.
+     *
+     * @param points The distorted image points
+     * @param undistorted Where to store the undistorted image points. May be the same as points
+     * @param cameraMatrix The camera intrinsics matrix in standard opencv form
+     * @param distCoeffs The camera distortion matrix in standard opencv form
+     */
+    public static void undistortPoints(
+            MatOfPoint2f points, MatOfPoint2f undistorted, Mat cameraMatrix, Mat distCoeffs) {
+        Calib3d.undistortImagePoints(
+                points, undistorted, cameraMatrix, distCoeffs, UNDISTORT_CRITERIA);
+    }
+
+    /** OpenCV's Java bindings silently ignore distortion coefficients that aren't in a column. */
+    private static MatOfDouble toColumn(Mat distCoeffs) {
+        var column = distCoeffs.reshape(1, (int) distCoeffs.total());
+        var result = new MatOfDouble(column);
+        column.release();
+        return result;
+    }
+
+    /**
+     * Find an object's pose by minimizing the reprojection error, like {@code solvePnP} with {@code
+     * SOLVEPNP_ITERATIVE}, but with an accurate starting point for wide angle lenses.
+     *
+     * @param rvec Where to store the rotation, in OpenCV's coordinates
+     * @param tvec Where to store the translation, in OpenCV's coordinates
+     * @return Whether a pose was found
+     */
+    public static boolean solvePNP_ITERATIVE(
+            MatOfPoint3f objectPoints,
+            MatOfPoint2f imagePoints,
+            Mat cameraMatrix,
+            Mat distCoeffs,
+            Mat rvec,
+            Mat tvec) {
+        var undistorted = new MatOfPoint2f();
+        var noDistortion = new MatOfDouble();
+        var distCoeffsMat = toColumn(distCoeffs);
+        try {
+            undistortPoints(imagePoints, undistorted, cameraMatrix, distCoeffs);
+            return Calib3d.solvePnP(
+                            objectPoints, undistorted, cameraMatrix, noDistortion, rvec, tvec)
+                    && Calib3d.solvePnP(
+                            objectPoints,
+                            imagePoints,
+                            cameraMatrix,
+                            distCoeffsMat,
+                            rvec,
+                            tvec,
+                            true);
+        } finally {
+            undistorted.release();
+            noDistortion.release();
+            distCoeffsMat.release();
+        }
+    }
+
+    /**
+     * The RMS reprojection error of a pose, in (distorted) image pixels. Defined the same way as
+     * the errors returned by {@code solvePnPGeneric}.
+     */
+    public static double getReprojectionError(
+            MatOfPoint3f objectPoints,
+            MatOfPoint2f imagePoints,
+            Mat rvec,
+            Mat tvec,
+            Mat cameraMatrix,
+            Mat distCoeffs) {
+        var projected = new MatOfPoint2f();
+        var distCoeffsMat = toColumn(distCoeffs);
+        try {
+            Calib3d.projectPoints(objectPoints, rvec, tvec, cameraMatrix, distCoeffsMat, projected);
+            return Core.norm(projected, imagePoints) / Math.sqrt(2.0 * projected.rows());
+        } finally {
+            projected.release();
+            distCoeffsMat.release();
+        }
     }
 
     /**
@@ -530,6 +626,8 @@ public final class OpenCVHelp {
         imageMat.fromArray(imagePoints);
         Mat cameraMatrixMat = matrixToMat(cameraMatrix.getStorage());
         Mat distCoeffsMat = matrixToMat(distCoeffs.getStorage());
+        MatOfPoint2f undistortedMat = new MatOfPoint2f();
+        MatOfDouble noDistortion = new MatOfDouble();
         var rvecs = new ArrayList<Mat>();
         var tvecs = new ArrayList<Mat>();
         Mat rvec = Mat.zeros(3, 1, CvType.CV_32F);
@@ -541,13 +639,15 @@ public final class OpenCVHelp {
             Transform3d best = null;
             Transform3d alt = null;
 
+            undistortPoints(imageMat, undistortedMat, cameraMatrixMat, distCoeffsMat);
+
             for (int tries = 0; tries < 2; tries++) {
                 // calc rvecs/tvecs and associated reprojection error from image points
                 Calib3d.solvePnPGeneric(
                         objectMat,
-                        imageMat,
+                        undistortedMat,
                         cameraMatrixMat,
-                        distCoeffsMat,
+                        noDistortion,
                         rvecs,
                         tvecs,
                         false,
@@ -571,15 +671,28 @@ public final class OpenCVHelp {
                 // check if we got a NaN result
                 if (!Double.isNaN(errors[0])) break;
                 else { // add noise and retry
-                    double[] br = imageMat.get(0, 0);
+                    double[] br = undistortedMat.get(0, 0);
                     br[0] -= 0.001;
                     br[1] -= 0.001;
-                    imageMat.put(0, 0, br);
+                    undistortedMat.put(0, 0, br);
                 }
             }
 
             // check if solvePnP failed with NaN results and retrying failed
             if (Double.isNaN(errors[0])) throw new Exception("SolvePNP_SQUARE NaN result");
+
+            // report errors in the pixels of the original image
+            for (int i = 0; i < tvecs.size(); i++) {
+                errors[i] =
+                        (float)
+                                getReprojectionError(
+                                        objectMat,
+                                        imageMat,
+                                        rvecs.get(i),
+                                        tvecs.get(i),
+                                        cameraMatrixMat,
+                                        distCoeffsMat);
+            }
 
             if (alt != null)
                 return Optional.of(
@@ -595,6 +708,8 @@ public final class OpenCVHelp {
             // release our Mats from native memory
             objectMat.release();
             imageMat.release();
+            undistortedMat.release();
+            noDistortion.release();
             cameraMatrixMat.release();
             distCoeffsMat.release();
             for (var v : rvecs) v.release();
@@ -635,6 +750,8 @@ public final class OpenCVHelp {
         MatOfPoint2f imageMat = new MatOfPoint2f(imagePoints);
         Mat cameraMatrixMat = matrixToMat(cameraMatrix.getStorage());
         Mat distCoeffsMat = matrixToMat(distCoeffs.getStorage());
+        MatOfPoint2f undistortedMat = new MatOfPoint2f();
+        MatOfDouble noDistortion = new MatOfDouble();
         var rvecs = new ArrayList<Mat>();
         var tvecs = new ArrayList<Mat>();
         Mat rvec = Mat.zeros(3, 1, CvType.CV_32F);
@@ -642,12 +759,13 @@ public final class OpenCVHelp {
         Mat reprojectionError = new Mat();
 
         try {
+            undistortPoints(imageMat, undistortedMat, cameraMatrixMat, distCoeffsMat);
             // calc rvec/tvec from image points
             Calib3d.solvePnPGeneric(
                     objectMat,
-                    imageMat,
+                    undistortedMat,
                     cameraMatrixMat,
-                    distCoeffsMat,
+                    noDistortion,
                     rvecs,
                     tvecs,
                     false,
@@ -665,7 +783,17 @@ public final class OpenCVHelp {
             // check if solvePnP failed with NaN results
             if (Double.isNaN(error[0])) throw new Exception("SolvePNP_SQPNP NaN result");
 
-            return Optional.of(new PnpResult(best, error[0]));
+            // report the error in the pixels of the original image
+            return Optional.of(
+                    new PnpResult(
+                            best,
+                            getReprojectionError(
+                                    objectMat,
+                                    imageMat,
+                                    rvecs.get(0),
+                                    tvecs.get(0),
+                                    cameraMatrixMat,
+                                    distCoeffsMat)));
         } catch (Exception e) {
             System.err.println("SolvePNP_SQPNP failed!");
             e.printStackTrace();
@@ -674,6 +802,8 @@ public final class OpenCVHelp {
             // release our Mats from native memory
             objectMat.release();
             imageMat.release();
+            undistortedMat.release();
+            noDistortion.release();
             cameraMatrixMat.release();
             distCoeffsMat.release();
             for (var v : rvecs) v.release();
